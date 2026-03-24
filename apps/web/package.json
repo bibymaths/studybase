@@ -13,7 +13,7 @@
     "react-dom": "18.2.0",
     "@tanstack/react-table": "^8.8.0",
     "@tanstack/react-query": "^4.29.10",
-    "@bioinfo/ui": "workspace:*",
+    "@bioinfo/ui": "file:../../packages/ui",
     "tailwindcss": "^3.4.0",
     "autoprefixer": "^10.4.15",
     "postcss": "^8.4.31"

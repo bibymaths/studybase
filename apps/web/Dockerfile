@@ -1,10 +1,10 @@
 FROM node:20-alpine
 
-WORKDIR /app
+WORKDIR /workspace/apps/web
 
-COPY package.json package-lock.json* ./
+COPY packages /workspace/packages
+COPY apps/web /workspace/apps/web
+
 RUN npm install
-
-COPY . .
 
 CMD ["npm", "run", "dev"]
