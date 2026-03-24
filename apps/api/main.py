@@ -15,6 +15,8 @@ from fastapi import FastAPI, Depends, HTTPException, Query, BackgroundTasks
 from sqlalchemy import select, and_, asc
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
+from sqlalchemy import func
+from collections import defaultdict
 
 import models, schemas, jobs
 from database import get_session
@@ -92,7 +94,7 @@ async def list_samples(
     filters = []
     if dataset_id is not None:
         filters.append(models.Sample.dataset_id == dataset_id)
-    stmt = get_paginated_query(models.Sample, filters, limit, cursor).options(selectinload(models.Sample.timepoints))
+    stmt = get_paginated_query(models.Sample, filters, limit, cursor).options(selectinload(models.Sample.timepoint))
     result = await session.execute(stmt)
     items = result.scalars().all()
     next_cursor = None
@@ -156,6 +158,118 @@ async def list_measurements(
         "next_cursor": next_cursor,
     }
 
+@app.get("/datasets/{dataset_id}/matrix", response_model=Dict[str, Any])
+async def get_dataset_matrix(
+    dataset_id: int,
+    measurement_type: Optional[str] = Query(None),
+    limit_features: int = Query(50, gt=0, le=500),
+    session: AsyncSession = Depends(get_session),
+):
+    # get samples in dataset
+    sample_stmt = (
+        select(models.Sample)
+        .where(models.Sample.dataset_id == dataset_id)
+        .order_by(models.Sample.id)
+    )
+    sample_result = await session.execute(sample_stmt)
+    samples = sample_result.scalars().all()
+
+    if not samples:
+        return {
+            "dataset_id": dataset_id,
+            "samples": [],
+            "features": [],
+            "rows": [],
+            "summary": {
+                "n_samples": 0,
+                "n_features": 0,
+                "n_measurements": 0,
+            },
+        }
+
+    sample_ids = [s.id for s in samples]
+
+    # get measurements joined with features
+    meas_stmt = (
+        select(
+            models.Measurement.sample_id,
+            models.Measurement.value,
+            models.Measurement.measurement_type,
+            models.Feature.id.label("feature_id"),
+            models.Feature.name.label("feature_name"),
+            models.Feature.feature_type.label("feature_type"),
+        )
+        .join(models.Feature, models.Measurement.feature_id == models.Feature.id)
+        .where(models.Measurement.sample_id.in_(sample_ids))
+    )
+
+    if measurement_type:
+        meas_stmt = meas_stmt.where(models.Measurement.measurement_type == measurement_type)
+
+    meas_stmt = meas_stmt.order_by(models.Feature.id, models.Measurement.sample_id)
+
+    meas_result = await session.execute(meas_stmt)
+    measurements = meas_result.all()
+
+    if not measurements:
+        return {
+            "dataset_id": dataset_id,
+            "samples": [{"id": s.id, "name": s.name} for s in samples],
+            "features": [],
+            "rows": [],
+            "summary": {
+                "n_samples": len(samples),
+                "n_features": 0,
+                "n_measurements": 0,
+            },
+        }
+
+    # preserve feature order, then optionally truncate preview
+    feature_seen = []
+    feature_meta = {}
+    for m in measurements:
+        if m.feature_id not in feature_meta:
+            feature_seen.append(m.feature_id)
+            feature_meta[m.feature_id] = {
+                "id": m.feature_id,
+                "name": m.feature_name,
+                "feature_type": m.feature_type,
+            }
+
+    feature_seen = feature_seen[:limit_features]
+    feature_set = set(feature_seen)
+
+    matrix = defaultdict(dict)
+    measurement_count = 0
+
+    for m in measurements:
+        if m.feature_id in feature_set:
+            matrix[m.feature_id][m.sample_id] = m.value
+            measurement_count += 1
+
+    rows = []
+    for fid in feature_seen:
+        row = {
+            "feature_id": fid,
+            "feature_name": feature_meta[fid]["name"],
+            "feature_type": feature_meta[fid]["feature_type"],
+            "values": [
+                matrix[fid].get(s.id) for s in samples
+            ],
+        }
+        rows.append(row)
+
+    return {
+        "dataset_id": dataset_id,
+        "samples": [{"id": s.id, "name": s.name} for s in samples],
+        "features": [feature_meta[fid] for fid in feature_seen],
+        "rows": rows,
+        "summary": {
+            "n_samples": len(samples),
+            "n_features": len(feature_seen),
+            "n_measurements": measurement_count,
+        },
+    }
 
 @app.post("/jobs", response_model=schemas.Job)
 async def create_job(
