@@ -22,9 +22,7 @@ class Study(StudyBase):
     id: int
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
-
-    class Config:
-        orm_mode = True
+    model_config = {"from_attributes": True}
 
 
 class DatasetBase(BaseModel):
@@ -39,8 +37,7 @@ class Dataset(DatasetBase):
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
 
-    class Config:
-        orm_mode = True
+    model_config = {"from_attributes": True}
 
 
 class Timepoint(BaseModel):
@@ -49,8 +46,7 @@ class Timepoint(BaseModel):
     time_value: Optional[datetime] = None
     description: Optional[str] = None
 
-    class Config:
-        orm_mode = True
+    model_config = {"from_attributes": True}
 
 
 class SampleBase(BaseModel):
@@ -68,8 +64,7 @@ class Sample(SampleBase):
     meta: Optional[dict] = None
     timepoint: Optional[Timepoint] = None
 
-    class Config:
-        orm_mode = True
+    model_config = {"from_attributes": True}
 
 
 class FeatureBase(BaseModel):
@@ -83,8 +78,7 @@ class Feature(FeatureBase):
     dataset_id: int
     meta: Optional[dict] = None
 
-    class Config:
-        orm_mode = True
+    model_config = {"from_attributes": True}
 
 
 class Measurement(BaseModel):
@@ -97,8 +91,7 @@ class Measurement(BaseModel):
     measurement_type: Optional[str] = None
     created_at: Optional[datetime] = None
 
-    class Config:
-        orm_mode = True
+    model_config = {"from_attributes": True}
 
 
 class JobCreate(BaseModel):
@@ -121,5 +114,4 @@ class Job(BaseModel):
     error_message: Optional[str] = None
     logs: Optional[List[dict]] = None
 
-    class Config:
-        orm_mode = True
+    model_config = {"from_attributes": True}
