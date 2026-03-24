@@ -1,0 +1,55 @@
+
+services:
+  db:
+    image: postgres:14
+    environment:
+      POSTGRES_DB: bioinfo
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - db_data:/var/lib/postgresql/data
+
+  minio:
+    image: minio/minio
+    environment:
+      MINIO_ACCESS_KEY: minioadmin
+      MINIO_SECRET_KEY: minioadmin
+    command: server /data
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+
+  api:
+    build:
+      context: ../apps/api
+    command: uvicorn main:app --host 0.0.0.0 --port 8000
+    environment:
+      DATABASE_URL: postgresql+asyncpg://postgres:postgres@db:5432/bioinfo
+      STORAGE_DIR: /data/storage
+    volumes:
+      - ../apps/api/storage:/data/storage
+      - ../packages/db/schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro
+    depends_on:
+      - db
+      - minio
+    ports:
+      - "8000:8000"
+
+  web:
+    build:
+      context: ../apps/web
+    command: npm run dev
+    environment:
+      NEXT_PUBLIC_API_BASE_URL: http://localhost:8000
+    depends_on:
+      - api
+    ports:
+      - "3000:3000"
+
+volumes:
+  db_data:
+  minio_data:

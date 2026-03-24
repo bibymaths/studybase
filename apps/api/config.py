@@ -1,0 +1,33 @@
+"""
+Configuration module for the bioinformatics API.
+
+This module centralises environment variables and default settings used
+throughout the application. Database credentials, object storage
+configuration and paths to local storage can be modified here or via
+environment variables.
+"""
+from functools import lru_cache
+from pydantic import BaseSettings
+
+
+class Settings(BaseSettings):
+    # PostgreSQL connection string (asyncpg driver)
+    database_url: str = (
+        "postgresql+asyncpg://postgres:postgres@localhost:5432/bioinfo"
+    )
+    # Local path for storing files when S3 is not configured
+    storage_dir: str = "./storage"
+    # S3/MinIO configuration (optional)
+    s3_endpoint_url: str | None = None
+    s3_access_key_id: str | None = None
+    s3_secret_access_key: str | None = None
+    s3_bucket_name: str | None = None
+
+    class Config:
+        env_file = ".env"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """Load settings with caching."""
+    return Settings()
