@@ -6,7 +6,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: 'datasetId is required' }, { status: 400 });
   }
 
-  const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://api:8000';
+  const apiBaseUrl = process.env.API_INTERNAL_URL || 'http://localhost:8000';
   const res = await fetch(`${apiBaseUrl}/datasets/${datasetId}/matrix`, {
     cache: 'no-store',
   });

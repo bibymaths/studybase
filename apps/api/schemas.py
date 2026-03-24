@@ -112,9 +112,9 @@ class Job(BaseModel):
     completed_at: Optional[datetime] = None
     result_file_id: Optional[int] = None
     error_message: Optional[str] = None
-    logs: Optional[List[dict]] = None
 
     model_config = {"from_attributes": True}
+
 
 class JobDetail(Job):
     logs: Optional[List[dict]] = None

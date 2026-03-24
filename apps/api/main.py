@@ -15,10 +15,11 @@ from fastapi import FastAPI, Depends, HTTPException, Query, BackgroundTasks
 from sqlalchemy import select, and_, asc
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
-from sqlalchemy import func
 from collections import defaultdict
 
-import models, schemas, jobs
+import jobs
+import models
+import schemas
 from database import get_session
 
 app = FastAPI(title="Bioinformatics Platform API", version="0.1.0")
@@ -56,7 +57,7 @@ async def list_studies(
         next_cursor = items[-1].id
         items = items[:-1]
     return {
-        "data": [schemas.Study.from_orm(item) for item in items],
+        "data": [schemas.Study.model_validate(item) for item in items],
         "next_cursor": next_cursor,
     }
 
@@ -79,7 +80,7 @@ async def list_datasets(
         next_cursor = items[-1].id
         items = items[:-1]
     return {
-        "data": [schemas.Dataset.from_orm(item) for item in items],
+        "data": [schemas.Dataset.model_validate(item) for item in items],
         "next_cursor": next_cursor,
     }
 
@@ -102,7 +103,7 @@ async def list_samples(
         next_cursor = items[-1].id
         items = items[:-1]
     return {
-        "data": [schemas.Sample.from_orm(item) for item in items],
+        "data": [schemas.Sample.model_validate(item) for item in items],
         "next_cursor": next_cursor,
     }
 
@@ -128,7 +129,7 @@ async def list_features(
         next_cursor = items[-1].id
         items = items[:-1]
     return {
-        "data": [schemas.Feature.from_orm(item) for item in items],
+        "data": [schemas.Feature.model_validate(item) for item in items],
         "next_cursor": next_cursor,
     }
 
@@ -154,7 +155,7 @@ async def list_measurements(
         next_cursor = items[-1].id
         items = items[:-1]
     return {
-        "data": [schemas.Measurement.from_orm(item) for item in items],
+        "data": [schemas.Measurement.model_validate(item) for item in items],
         "next_cursor": next_cursor,
     }
 
@@ -290,7 +291,7 @@ async def create_job(
         params=job_req.params,
     )
     await session.refresh(job)
-    return schemas.Job.from_orm(job)
+    return schemas.Job.model_validate(job)
 
 
 @app.get("/jobs/{job_id}", response_model=schemas.JobDetail)
@@ -309,7 +310,7 @@ async def get_job(
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
 
-    base = schemas.Job.from_orm(job).model_dump()
+    base = schemas.Job.model_validate(job).model_dump()
     base["logs"] = [
         {
             "timestamp": log.log_timestamp,
@@ -351,8 +352,8 @@ async def search(
     res_features = await session.execute(stmt_features.limit(20))
     features = res_features.scalars().all()
     return {
-        "samples": [schemas.Sample.from_orm(s) for s in samples],
-        "features": [schemas.Feature.from_orm(f) for f in features],
+        "samples": [schemas.Sample.model_validate(s) for s in samples],
+        "features": [schemas.Feature.model_validate(f) for f in features],
     }
 
 

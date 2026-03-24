@@ -1,4 +1,3 @@
-
 services:
   db:
     image: postgres:14
@@ -10,6 +9,8 @@ services:
       - "5432:5432"
     volumes:
       - db_data:/var/lib/postgresql/data
+      # Auto-initialise the schema on first container start.
+      - ../packages/db/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
 
   minio:
     image: minio/minio
@@ -30,9 +31,12 @@ services:
     environment:
       DATABASE_URL: postgresql+asyncpg://postgres:postgres@db:5432/bioinfo
       STORAGE_DIR: /data/storage
+      # Path to schema.sql inside the container (used by seed.py).
+      SCHEMA_SQL_PATH: /db/schema.sql
     volumes:
-      - ../apps/api/storage:/data/storage
-      - ../packages/db/schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro
+      - api_storage:/data/storage
+      # Make schema.sql available to seed.py inside the container.
+      - ../packages/db/schema.sql:/db/schema.sql:ro
     depends_on:
       - db
       - minio
@@ -45,7 +49,12 @@ services:
       dockerfile: apps/web/Dockerfile
     command: npm run dev
     environment:
-      NEXT_PUBLIC_API_BASE_URL: http://api:8000
+      # Used by Next.js server-side code (API routes, server components).
+      # This resolves inside the Docker network.
+      API_INTERNAL_URL: http://api:8000
+      # Exposed to the browser. In Docker the API port is forwarded to the
+      # host, so http://localhost:8000 is visible from the browser.
+      NEXT_PUBLIC_API_BASE_URL: http://localhost:8000
     depends_on:
       - api
     ports:
@@ -54,3 +63,4 @@ services:
 volumes:
   db_data:
   minio_data:
+  api_storage:

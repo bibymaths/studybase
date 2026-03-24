@@ -8,3 +8,8 @@ boto3
 duckdb
 aiofiles
 python-dotenv
+# Test dependencies
+pytest
+pytest-asyncio
+httpx
+aiosqlite
