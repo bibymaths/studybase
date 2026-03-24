@@ -24,8 +24,7 @@ class Settings(BaseSettings):
     s3_secret_access_key: str | None = None
     s3_bucket_name: str | None = None
 
-    class Config:
-        env_file = ".env"
+    model_config = {"env_file": ".env"}
 
 
 @lru_cache

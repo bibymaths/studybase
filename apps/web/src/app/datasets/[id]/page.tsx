@@ -13,7 +13,7 @@ interface FeatureRow {
 }
 
 async function fetchSamples(datasetId: string): Promise<SampleRow[]> {
-  const baseUrl = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://api:8000';
+  const baseUrl = process.env.API_INTERNAL_URL || 'http://localhost:8000';
   const res = await fetch(`${baseUrl}/samples?dataset_id=${datasetId}`, {
     cache: 'no-store',
   });
@@ -27,7 +27,7 @@ async function fetchSamples(datasetId: string): Promise<SampleRow[]> {
 }
 
 async function fetchFeatures(datasetId: string): Promise<FeatureRow[]> {
-  const baseUrl = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://api:8000';
+  const baseUrl = process.env.API_INTERNAL_URL || 'http://localhost:8000';
   const res = await fetch(`${baseUrl}/features?dataset_id=${datasetId}`, {
     cache: 'no-store',
   });

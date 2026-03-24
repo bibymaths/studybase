@@ -24,11 +24,15 @@ from sqlalchemy.orm import relationship
 
 from database import Base
 
+# Use BIGINT on PostgreSQL, INTEGER on other engines (e.g., SQLite for tests).
+_PK_TYPE = BigInteger().with_variant(Integer, "sqlite")
+_FK_TYPE = BigInteger().with_variant(Integer, "sqlite")
+
 
 class Study(Base):
     __tablename__ = "studies"
 
-    id = Column(BigInteger, primary_key=True, index=True)
+    id = Column(_PK_TYPE, primary_key=True, autoincrement=True, index=True)
     name = Column(Text, nullable=False)
     description = Column(Text)
     created_at = Column(DateTime)
@@ -40,8 +44,8 @@ class Study(Base):
 class Dataset(Base):
     __tablename__ = "datasets"
 
-    id = Column(BigInteger, primary_key=True, index=True)
-    study_id = Column(BigInteger, ForeignKey("studies.id", ondelete="CASCADE"))
+    id = Column(_PK_TYPE, primary_key=True, autoincrement=True, index=True)
+    study_id = Column(_FK_TYPE, ForeignKey("studies.id", ondelete="CASCADE"))
     name = Column(Text, nullable=False)
     description = Column(Text)
     modality = Column(String, nullable=False)
@@ -58,8 +62,8 @@ class Dataset(Base):
 class Timepoint(Base):
     __tablename__ = "timepoints"
 
-    id = Column(BigInteger, primary_key=True, index=True)
-    dataset_id = Column(BigInteger, ForeignKey("datasets.id", ondelete="CASCADE"))
+    id = Column(_PK_TYPE, primary_key=True, autoincrement=True, index=True)
+    dataset_id = Column(_FK_TYPE, ForeignKey("datasets.id", ondelete="CASCADE"))
     label = Column(Text, nullable=False)
     time_value = Column(DateTime)
     description = Column(Text)
@@ -71,12 +75,12 @@ class Timepoint(Base):
 class Sample(Base):
     __tablename__ = "samples"
 
-    id = Column(BigInteger, primary_key=True, index=True)
-    dataset_id = Column(BigInteger, ForeignKey("datasets.id", ondelete="CASCADE"))
+    id = Column(_PK_TYPE, primary_key=True, autoincrement=True, index=True)
+    dataset_id = Column(_FK_TYPE, ForeignKey("datasets.id", ondelete="CASCADE"))
     name = Column(Text, nullable=False)
     description = Column(Text)
     sample_type = Column(Text)
-    timepoint_id = Column(BigInteger, ForeignKey("timepoints.id", ondelete="SET NULL"))
+    timepoint_id = Column(_FK_TYPE, ForeignKey("timepoints.id", ondelete="SET NULL"))
     meta = Column(JSON)
     created_at = Column(DateTime)
     updated_at = Column(DateTime)
@@ -90,8 +94,8 @@ class Sample(Base):
 class Feature(Base):
     __tablename__ = "features"
 
-    id = Column(BigInteger, primary_key=True, index=True)
-    dataset_id = Column(BigInteger, ForeignKey("datasets.id", ondelete="CASCADE"))
+    id = Column(_PK_TYPE, primary_key=True, autoincrement=True, index=True)
+    dataset_id = Column(_FK_TYPE, ForeignKey("datasets.id", ondelete="CASCADE"))
     name = Column(Text, nullable=False)
     description = Column(Text)
     feature_type = Column(String, nullable=False)
@@ -110,10 +114,10 @@ class Feature(Base):
 class Measurement(Base):
     __tablename__ = "measurements"
 
-    id = Column(BigInteger, primary_key=True, index=True)
-    sample_id = Column(BigInteger, ForeignKey("samples.id", ondelete="CASCADE"), nullable=False)
-    feature_id = Column(BigInteger, ForeignKey("features.id", ondelete="CASCADE"), nullable=False)
-    timepoint_id = Column(BigInteger, ForeignKey("timepoints.id", ondelete="SET NULL"))
+    id = Column(_PK_TYPE, primary_key=True, autoincrement=True, index=True)
+    sample_id = Column(_FK_TYPE, ForeignKey("samples.id", ondelete="CASCADE"), nullable=False)
+    feature_id = Column(_FK_TYPE, ForeignKey("features.id", ondelete="CASCADE"), nullable=False)
+    timepoint_id = Column(_FK_TYPE, ForeignKey("timepoints.id", ondelete="SET NULL"))
     value = Column(Double, nullable=False)
     unit = Column(Text)
     measurement_type = Column(Text)
@@ -127,9 +131,9 @@ class Measurement(Base):
 class File(Base):
     __tablename__ = "files"
 
-    id = Column(BigInteger, primary_key=True, index=True)
-    dataset_id = Column(BigInteger, ForeignKey("datasets.id", ondelete="CASCADE"))
-    sample_id = Column(BigInteger, ForeignKey("samples.id", ondelete="SET NULL"))
+    id = Column(_PK_TYPE, primary_key=True, autoincrement=True, index=True)
+    dataset_id = Column(_FK_TYPE, ForeignKey("datasets.id", ondelete="CASCADE"))
+    sample_id = Column(_FK_TYPE, ForeignKey("samples.id", ondelete="SET NULL"))
     path = Column(Text, nullable=False)
     file_type = Column(Text, nullable=False)
     size_bytes = Column(BigInteger)
@@ -147,14 +151,14 @@ class File(Base):
 class Job(Base):
     __tablename__ = "jobs"
 
-    id = Column(BigInteger, primary_key=True, index=True)
-    dataset_id = Column(BigInteger, ForeignKey("datasets.id", ondelete="SET NULL"))
+    id = Column(_PK_TYPE, primary_key=True, autoincrement=True, index=True)
+    dataset_id = Column(_FK_TYPE, ForeignKey("datasets.id", ondelete="SET NULL"))
     job_type = Column(String, nullable=False)
     status = Column(String, nullable=False)
     created_at = Column(DateTime)
     started_at = Column(DateTime)
     completed_at = Column(DateTime)
-    result_file_id = Column(BigInteger, ForeignKey("files.id", ondelete="SET NULL"))
+    result_file_id = Column(_FK_TYPE, ForeignKey("files.id", ondelete="SET NULL"))
     error_message = Column(Text)
 
     dataset = relationship("Dataset", back_populates="jobs")
@@ -168,9 +172,9 @@ class Job(Base):
 class JobInput(Base):
     __tablename__ = "job_inputs"
 
-    id = Column(BigInteger, primary_key=True, index=True)
-    job_id = Column(BigInteger, ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False)
-    file_id = Column(BigInteger, ForeignKey("files.id", ondelete="CASCADE"), nullable=False)
+    id = Column(_PK_TYPE, primary_key=True, autoincrement=True, index=True)
+    job_id = Column(_FK_TYPE, ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False)
+    file_id = Column(_FK_TYPE, ForeignKey("files.id", ondelete="CASCADE"), nullable=False)
 
     job = relationship("Job", back_populates="inputs")
     file = relationship("File", back_populates="job_inputs")
@@ -179,9 +183,9 @@ class JobInput(Base):
 class JobOutput(Base):
     __tablename__ = "job_outputs"
 
-    id = Column(BigInteger, primary_key=True, index=True)
-    job_id = Column(BigInteger, ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False)
-    file_id = Column(BigInteger, ForeignKey("files.id", ondelete="CASCADE"), nullable=False)
+    id = Column(_PK_TYPE, primary_key=True, autoincrement=True, index=True)
+    job_id = Column(_FK_TYPE, ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False)
+    file_id = Column(_FK_TYPE, ForeignKey("files.id", ondelete="CASCADE"), nullable=False)
 
     job = relationship("Job", back_populates="outputs")
     file = relationship("File", back_populates="job_outputs")
@@ -190,8 +194,8 @@ class JobOutput(Base):
 class JobParam(Base):
     __tablename__ = "job_params"
 
-    id = Column(BigInteger, primary_key=True, index=True)
-    job_id = Column(BigInteger, ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False)
+    id = Column(_PK_TYPE, primary_key=True, autoincrement=True, index=True)
+    job_id = Column(_FK_TYPE, ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False)
     param_key = Column(Text, nullable=False)
     param_value = Column(Text)
 
@@ -201,8 +205,8 @@ class JobParam(Base):
 class JobLog(Base):
     __tablename__ = "job_logs"
 
-    id = Column(BigInteger, primary_key=True, index=True)
-    job_id = Column(BigInteger, ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False)
+    id = Column(_PK_TYPE, primary_key=True, autoincrement=True, index=True)
+    job_id = Column(_FK_TYPE, ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False)
     log_timestamp = Column(DateTime)
     level = Column(Text)
     message = Column(Text)
@@ -214,7 +218,7 @@ class JobLog(Base):
 class GeneFeature(Base):
     __tablename__ = "gene_features"
 
-    feature_id = Column(BigInteger, ForeignKey("features.id", ondelete="CASCADE"), primary_key=True)
+    feature_id = Column(_FK_TYPE, ForeignKey("features.id", ondelete="CASCADE"), primary_key=True)
     gene_symbol = Column(String)
     gene_name = Column(String)
     chromosome = Column(String)
@@ -228,9 +232,9 @@ class GeneFeature(Base):
 class ExpressionMeasurement(Base):
     __tablename__ = "expression_measurements"
 
-    id = Column(BigInteger, primary_key=True, index=True)
-    sample_id = Column(BigInteger, ForeignKey("samples.id", ondelete="CASCADE"), nullable=False)
-    gene_feature_id = Column(BigInteger, ForeignKey("gene_features.feature_id", ondelete="CASCADE"), nullable=False)
+    id = Column(_PK_TYPE, primary_key=True, autoincrement=True, index=True)
+    sample_id = Column(_FK_TYPE, ForeignKey("samples.id", ondelete="CASCADE"), nullable=False)
+    gene_feature_id = Column(_FK_TYPE, ForeignKey("gene_features.feature_id", ondelete="CASCADE"), nullable=False)
     count_value = Column(Double)
     tpm_value = Column(Double)
 
@@ -242,7 +246,7 @@ class ExpressionMeasurement(Base):
 class Protein(Base):
     __tablename__ = "proteins"
 
-    feature_id = Column(BigInteger, ForeignKey("features.id", ondelete="CASCADE"), primary_key=True)
+    feature_id = Column(_FK_TYPE, ForeignKey("features.id", ondelete="CASCADE"), primary_key=True)
     accession = Column(String)
     description = Column(Text)
 
@@ -253,8 +257,8 @@ class Protein(Base):
 class Peptide(Base):
     __tablename__ = "peptides"
 
-    feature_id = Column(BigInteger, ForeignKey("features.id", ondelete="CASCADE"), primary_key=True)
-    protein_feature_id = Column(BigInteger, ForeignKey("proteins.feature_id", ondelete="CASCADE"))
+    feature_id = Column(_FK_TYPE, ForeignKey("features.id", ondelete="CASCADE"), primary_key=True)
+    protein_feature_id = Column(_FK_TYPE, ForeignKey("proteins.feature_id", ondelete="CASCADE"))
     sequence = Column(String, nullable=False)
     start_position = Column(Integer)
     end_position = Column(Integer)
@@ -267,8 +271,8 @@ class Peptide(Base):
 class PtmSite(Base):
     __tablename__ = "ptm_sites"
 
-    feature_id = Column(BigInteger, ForeignKey("features.id", ondelete="CASCADE"), primary_key=True)
-    peptide_feature_id = Column(BigInteger, ForeignKey("peptides.feature_id", ondelete="CASCADE"))
+    feature_id = Column(_FK_TYPE, ForeignKey("features.id", ondelete="CASCADE"), primary_key=True)
+    peptide_feature_id = Column(_FK_TYPE, ForeignKey("peptides.feature_id", ondelete="CASCADE"))
     site_position = Column(Integer, nullable=False)
     modification = Column(String, nullable=False)
 
@@ -280,9 +284,9 @@ class PtmSite(Base):
 class PtmMeasurement(Base):
     __tablename__ = "ptm_measurements"
 
-    id = Column(BigInteger, primary_key=True, index=True)
-    sample_id = Column(BigInteger, ForeignKey("samples.id", ondelete="CASCADE"), nullable=False)
-    ptm_feature_id = Column(BigInteger, ForeignKey("ptm_sites.feature_id", ondelete="CASCADE"), nullable=False)
+    id = Column(_PK_TYPE, primary_key=True, autoincrement=True, index=True)
+    sample_id = Column(_FK_TYPE, ForeignKey("samples.id", ondelete="CASCADE"), nullable=False)
+    ptm_feature_id = Column(_FK_TYPE, ForeignKey("ptm_sites.feature_id", ondelete="CASCADE"), nullable=False)
     intensity = Column(Double, nullable=False)
     log2ratio = Column(Double)
 
