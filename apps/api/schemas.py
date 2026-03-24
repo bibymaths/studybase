@@ -115,3 +115,6 @@ class Job(BaseModel):
     logs: Optional[List[dict]] = None
 
     model_config = {"from_attributes": True}
+
+class JobDetail(Job):
+    logs: Optional[List[dict]] = None

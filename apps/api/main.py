@@ -294,7 +294,7 @@ async def create_job(
     return schemas.Job.from_orm(job)
 
 
-@app.get("/jobs/{job_id}", response_model=schemas.Job)
+@app.get("/jobs/{job_id}", response_model=schemas.JobDetail)
 async def get_job(
         job_id: int,
         session: AsyncSession = Depends(get_session),
