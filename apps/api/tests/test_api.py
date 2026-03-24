@@ -5,14 +5,10 @@ These tests spin up the full FastAPI application with a mock async SQLite
 session, allowing endpoint behaviour to be verified without a running
 PostgreSQL instance.
 """
-import sys
-import os
 from unittest.mock import AsyncMock, patch
 
 import pytest
 from httpx import AsyncClient
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
 import models
 from sqlalchemy.ext.asyncio import AsyncSession

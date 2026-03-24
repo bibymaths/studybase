@@ -103,9 +103,15 @@ API documentation is auto-generated at `http://localhost:8000/docs`.
 # From the repo root:
 cd infra
 docker compose up --build -d
+```
 
-# Seed the database with dummy data (run once after first start):
-docker compose exec api python seed.py
+> **Schema initialisation**: `packages/db/schema.sql` is automatically applied by
+> PostgreSQL on first start via the `docker-entrypoint-initdb.d` mount.
+> No manual schema step is needed.
+
+```bash
+# Seed dummy data (run once after the first start, from the repo root):
+docker compose -f infra/docker-compose.yml exec api python seed.py
 ```
 
 Services:

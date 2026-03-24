@@ -1,9 +1,5 @@
 """Tests for Pydantic schemas."""
-import sys
-import os
 from datetime import datetime
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
 import schemas
 

@@ -9,6 +9,8 @@ services:
       - "5432:5432"
     volumes:
       - db_data:/var/lib/postgresql/data
+      # Auto-initialise the schema on first container start.
+      - ../packages/db/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
 
   minio:
     image: minio/minio
@@ -29,8 +31,12 @@ services:
     environment:
       DATABASE_URL: postgresql+asyncpg://postgres:postgres@db:5432/bioinfo
       STORAGE_DIR: /data/storage
+      # Path to schema.sql inside the container (used by seed.py).
+      SCHEMA_SQL_PATH: /db/schema.sql
     volumes:
       - api_storage:/data/storage
+      # Make schema.sql available to seed.py inside the container.
+      - ../packages/db/schema.sql:/db/schema.sql:ro
     depends_on:
       - db
       - minio

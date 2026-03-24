@@ -8,6 +8,7 @@ files and registered in the database.
 """
 from __future__ import annotations
 
+import aiofiles
 from datetime import datetime
 from pathlib import Path
 from typing import Tuple
@@ -141,7 +142,10 @@ async def run_alignment_job(
     maker = get_sessionmaker()
     async with maker() as session:
         res = await session.execute(select(models.Job).where(models.Job.id == job_id))
-        job = res.scalar_one()
+        job = res.scalar_one_or_none()
+        if job is None:
+            # The job row was deleted between enqueue and execution — nothing to do.
+            return
 
         job.status = "running"
         job.started_at = datetime.utcnow()
@@ -188,7 +192,8 @@ async def run_alignment_job(
             storage_root.mkdir(parents=True, exist_ok=True)
             filename = f"job_{job.id}_result.txt"
             file_path = storage_root / filename
-            file_path.write_text(result_text, encoding="utf-8")
+            async with aiofiles.open(file_path, "w", encoding="utf-8") as fh:
+                await fh.write(result_text)
 
             file_record = models.File(
                 dataset_id=job.dataset_id,

@@ -14,6 +14,7 @@ Usage:
 from __future__ import annotations
 
 import asyncio
+import os
 import random
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -35,9 +36,19 @@ def random_dna_sequence(length: int = 30) -> str:
 
 
 async def reset_schema() -> None:
-    """Create all tables from the schema.sql file."""
+    """Create all tables from the schema.sql file.
+
+    The schema file location is resolved in this order:
+    1. ``SCHEMA_SQL_PATH`` environment variable (set in Docker via docker-compose).
+    2. Relative path from the repo root (works for local development outside Docker).
+    """
     engine = get_engine()
-    schema_path = Path(__file__).resolve().parents[2] / "packages" / "db" / "schema.sql"
+    schema_env = os.environ.get("SCHEMA_SQL_PATH")
+    if schema_env:
+        schema_path = Path(schema_env)
+    else:
+        # Local dev: repo root is 2 levels up from apps/api/seed.py
+        schema_path = Path(__file__).resolve().parents[2] / "packages" / "db" / "schema.sql"
     schema_sql = schema_path.read_text()
 
     # split on semicolon and remove empty statements

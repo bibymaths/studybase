@@ -1,9 +1,4 @@
 """Tests for sequence alignment algorithms in jobs.py."""
-import sys
-import os
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
-
 from jobs import needleman_wunsch, smith_waterman, longest_common_subsequence
 
 

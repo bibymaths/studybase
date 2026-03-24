@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import (
     async_sessionmaker,
     create_async_engine,
 )
+from sqlalchemy.pool import StaticPool
 
 import sys
 import os
@@ -19,6 +20,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from database import Base, get_session
 from main import app
 
+# StaticPool ensures all sessions share the same in-memory SQLite connection,
+# preventing "table not found" errors when tests create tables in one connection
+# and query them in another.
 TEST_DATABASE_URL = "sqlite+aiosqlite:///:memory:"
 
 
@@ -31,7 +35,12 @@ def event_loop():
 
 @pytest_asyncio.fixture(scope="session")
 async def engine():
-    eng = create_async_engine(TEST_DATABASE_URL, echo=False)
+    eng = create_async_engine(
+        TEST_DATABASE_URL,
+        echo=False,
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
     async with eng.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     yield eng
