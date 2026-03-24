@@ -7,26 +7,23 @@ alignment jobs. The generated data allows the front‑end to display
 meaningful entries and enables API development without requiring
 real experimental data.
 
-Usage::
+Usage:
 
     python seed.py
 """
 from __future__ import annotations
 
 import asyncio
-import os
+import random
 from datetime import datetime, timedelta
 from pathlib import Path
-import random
-import string
 
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from .database import get_engine, get_sessionmaker
-from . import models
-from .jobs import needleman_wunsch, smith_waterman, longest_common_subsequence
-from .config import get_settings
+import models
+from config import get_settings
+from database import get_engine, get_sessionmaker
+from jobs import needleman_wunsch, smith_waterman, longest_common_subsequence
 
 
 def random_protein_sequence(length: int = 10) -> str:
@@ -52,8 +49,10 @@ async def seed_data() -> None:
     maker = get_sessionmaker()
     async with maker() as session:
         # Studies
-        ptm_study = models.Study(name="PTM Study", description="Proteomics/PTM demo study", created_at=datetime.utcnow(), updated_at=datetime.utcnow())
-        rnaseq_study = models.Study(name="RNASeq Study", description="RNA sequencing demo study", created_at=datetime.utcnow(), updated_at=datetime.utcnow())
+        ptm_study = models.Study(name="PTM Study", description="Proteomics/PTM demo study",
+                                 created_at=datetime.utcnow(), updated_at=datetime.utcnow())
+        rnaseq_study = models.Study(name="RNASeq Study", description="RNA sequencing demo study",
+                                    created_at=datetime.utcnow(), updated_at=datetime.utcnow())
         session.add_all([ptm_study, rnaseq_study])
         await session.flush()
         # Datasets

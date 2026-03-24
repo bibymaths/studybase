@@ -7,7 +7,8 @@ configuration and paths to local storage can be modified here or via
 environment variables.
 """
 from functools import lru_cache
-from pydantic import BaseSettings
+
+from pydantic_settings import BaseSettings
 
 
 class Settings(BaseSettings):

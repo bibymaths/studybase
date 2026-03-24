@@ -17,13 +17,12 @@ from sqlalchemy import (
     Text,
     Double,
     ForeignKey,
-    TIMESTAMP,
     JSON,
     DateTime,
 )
 from sqlalchemy.orm import relationship
 
-from .database import Base
+from database import Base
 
 
 class Study(Base):
@@ -106,7 +105,6 @@ class Feature(Base):
     protein = relationship("Protein", uselist=False, back_populates="feature")
     peptide = relationship("Peptide", uselist=False, back_populates="feature")
     ptm_site = relationship("PtmSite", uselist=False, back_populates="feature")
-
 
 
 class Measurement(Base):
@@ -290,4 +288,3 @@ class PtmMeasurement(Base):
 
     sample = relationship("Sample")
     ptm_site = relationship("PtmSite", back_populates="measurements")
-

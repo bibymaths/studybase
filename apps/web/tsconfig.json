@@ -14,9 +14,6 @@
     "isolatedModules": true,
     "noEmit": true,
     "jsx": "react-jsx",
-    "paths": {
-      "@bioinfo/ui": ["../../packages/ui"]
-    }
   },
   "include": ["next-env.d.ts", "src/**/*.{js,jsx,ts,tsx}"],
   "exclude": ["node_modules"]

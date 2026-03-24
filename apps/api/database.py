@@ -15,8 +15,7 @@ from sqlalchemy.ext.asyncio import (
 )
 from sqlalchemy.orm import declarative_base
 
-from .config import get_settings
-
+from config import get_settings
 
 Base = declarative_base()
 

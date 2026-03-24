@@ -1,10 +1,8 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  experimental: {
-    appDir: true,
-  },
   reactStrictMode: true,
   swcMinify: true,
+  transpilePackages: ['@bioinfo/ui'],
 };
 
 module.exports = nextConfig;

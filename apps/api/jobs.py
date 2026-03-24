@@ -8,18 +8,15 @@ files and registered in the database.
 """
 from __future__ import annotations
 
-import os
 from datetime import datetime
 from pathlib import Path
 from typing import Tuple
 
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
-
 from fastapi import BackgroundTasks
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import models
-from .config import get_settings
+import models
+from config import get_settings
 
 
 def needleman_wunsch(seq1: str, seq2: str, match: int = 1, mismatch: int = -1, gap: int = -1) -> Tuple[str, str, int]:
@@ -128,11 +125,11 @@ def longest_common_subsequence(seq1: str, seq2: str) -> Tuple[str, int]:
 
 
 async def run_alignment_job(
-    session: AsyncSession,
-    job: models.Job,
-    seq_a: str,
-    seq_b: str,
-    params: dict[str, str] | None = None,
+        session: AsyncSession,
+        job: models.Job,
+        seq_a: str,
+        seq_b: str,
+        params: dict[str, str] | None = None,
 ) -> None:
     """Execute an alignment job and update the database accordingly."""
     # Update job status to running
@@ -212,13 +209,13 @@ async def run_alignment_job(
 
 
 async def enqueue_alignment_job(
-    session: AsyncSession,
-    background_tasks: BackgroundTasks,
-    dataset_id: int | None,
-    job_type: str,
-    seq_a: str,
-    seq_b: str,
-    params: dict[str, str] | None = None,
+        session: AsyncSession,
+        background_tasks: BackgroundTasks,
+        dataset_id: int | None,
+        job_type: str,
+        seq_a: str,
+        seq_b: str,
+        params: dict[str, str] | None = None,
 ) -> models.Job:
     """Create a Job entry and schedule execution in the background."""
     job = models.Job(

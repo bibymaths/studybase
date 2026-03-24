@@ -15,18 +15,17 @@ from fastapi import FastAPI, Depends, HTTPException, Query, BackgroundTasks
 from sqlalchemy import select, and_, asc
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .database import get_session
-from . import models, schemas, jobs
-
+import models, schemas, jobs
+from database import get_session
 
 app = FastAPI(title="Bioinformatics Platform API", version="0.1.0")
 
 
 def get_paginated_query(
-    model: Any,
-    filters: List[Any] | None,
-    limit: int,
-    cursor: Optional[int],
+        model: Any,
+        filters: List[Any] | None,
+        limit: int,
+        cursor: Optional[int],
 ):
     """Construct a SQLAlchemy select with cursor pagination."""
     stmt = select(model)
@@ -41,9 +40,9 @@ def get_paginated_query(
 
 @app.get("/studies", response_model=Dict[str, Any])
 async def list_studies(
-    limit: int = Query(50, gt=0, le=100),
-    cursor: Optional[int] = Query(None),
-    session: AsyncSession = Depends(get_session),
+        limit: int = Query(50, gt=0, le=100),
+        cursor: Optional[int] = Query(None),
+        session: AsyncSession = Depends(get_session),
 ):
     """Return a paginated list of studies."""
     stmt = get_paginated_query(models.Study, None, limit, cursor)
@@ -61,10 +60,10 @@ async def list_studies(
 
 @app.get("/datasets", response_model=Dict[str, Any])
 async def list_datasets(
-    study_id: Optional[int] = Query(None, description="Filter by study ID"),
-    limit: int = Query(50, gt=0, le=100),
-    cursor: Optional[int] = Query(None),
-    session: AsyncSession = Depends(get_session),
+        study_id: Optional[int] = Query(None, description="Filter by study ID"),
+        limit: int = Query(50, gt=0, le=100),
+        cursor: Optional[int] = Query(None),
+        session: AsyncSession = Depends(get_session),
 ):
     filters = []
     if study_id is not None:
@@ -84,10 +83,10 @@ async def list_datasets(
 
 @app.get("/samples", response_model=Dict[str, Any])
 async def list_samples(
-    dataset_id: Optional[int] = Query(None, description="Filter by dataset ID"),
-    limit: int = Query(50, gt=0, le=100),
-    cursor: Optional[int] = Query(None),
-    session: AsyncSession = Depends(get_session),
+        dataset_id: Optional[int] = Query(None, description="Filter by dataset ID"),
+        limit: int = Query(50, gt=0, le=100),
+        cursor: Optional[int] = Query(None),
+        session: AsyncSession = Depends(get_session),
 ):
     filters = []
     if dataset_id is not None:
@@ -107,11 +106,11 @@ async def list_samples(
 
 @app.get("/features", response_model=Dict[str, Any])
 async def list_features(
-    dataset_id: Optional[int] = Query(None, description="Filter by dataset ID"),
-    feature_type: Optional[str] = Query(None),
-    limit: int = Query(50, gt=0, le=100),
-    cursor: Optional[int] = Query(None),
-    session: AsyncSession = Depends(get_session),
+        dataset_id: Optional[int] = Query(None, description="Filter by dataset ID"),
+        feature_type: Optional[str] = Query(None),
+        limit: int = Query(50, gt=0, le=100),
+        cursor: Optional[int] = Query(None),
+        session: AsyncSession = Depends(get_session),
 ):
     filters = []
     if dataset_id is not None:
@@ -133,11 +132,11 @@ async def list_features(
 
 @app.get("/measurements", response_model=Dict[str, Any])
 async def list_measurements(
-    sample_id: Optional[int] = Query(None),
-    feature_id: Optional[int] = Query(None),
-    limit: int = Query(100, gt=0, le=1000),
-    cursor: Optional[int] = Query(None),
-    session: AsyncSession = Depends(get_session),
+        sample_id: Optional[int] = Query(None),
+        feature_id: Optional[int] = Query(None),
+        limit: int = Query(100, gt=0, le=1000),
+        cursor: Optional[int] = Query(None),
+        session: AsyncSession = Depends(get_session),
 ):
     filters = []
     if sample_id is not None:
@@ -159,9 +158,9 @@ async def list_measurements(
 
 @app.post("/jobs", response_model=schemas.Job)
 async def create_job(
-    job_req: schemas.JobCreate,
-    background_tasks: BackgroundTasks,
-    session: AsyncSession = Depends(get_session),
+        job_req: schemas.JobCreate,
+        background_tasks: BackgroundTasks,
+        session: AsyncSession = Depends(get_session),
 ):
     """Submit a new sequence alignment job."""
     # Validate job type
@@ -182,8 +181,8 @@ async def create_job(
 
 @app.get("/jobs/{job_id}", response_model=schemas.Job)
 async def get_job(
-    job_id: int,
-    session: AsyncSession = Depends(get_session),
+        job_id: int,
+        session: AsyncSession = Depends(get_session),
 ):
     job = await session.get(models.Job, job_id)
     if not job:
@@ -201,8 +200,8 @@ async def get_job(
 
 @app.post("/search", response_model=Dict[str, Any])
 async def search(
-    query: Dict[str, Any],
-    session: AsyncSession = Depends(get_session),
+        query: Dict[str, Any],
+        session: AsyncSession = Depends(get_session),
 ):
     """Generic search endpoint. Accepts a JSON body with keys such as 'term' and 'modality'.
 
