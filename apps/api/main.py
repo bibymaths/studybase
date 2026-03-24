@@ -14,6 +14,7 @@ from typing import Optional, List, Dict, Any
 from fastapi import FastAPI, Depends, HTTPException, Query, BackgroundTasks
 from sqlalchemy import select, and_, asc
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 import models, schemas, jobs
 from database import get_session
@@ -91,7 +92,7 @@ async def list_samples(
     filters = []
     if dataset_id is not None:
         filters.append(models.Sample.dataset_id == dataset_id)
-    stmt = get_paginated_query(models.Sample, filters, limit, cursor)
+    stmt = get_paginated_query(models.Sample, filters, limit, cursor).options(selectinload(models.Sample.timepoints))
     result = await session.execute(stmt)
     items = result.scalars().all()
     next_cursor = None
