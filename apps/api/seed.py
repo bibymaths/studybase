@@ -39,10 +39,13 @@ async def reset_schema() -> None:
     engine = get_engine()
     schema_path = Path(__file__).resolve().parents[2] / "packages" / "db" / "schema.sql"
     schema_sql = schema_path.read_text()
-    async with engine.begin() as conn:
-        await conn.execute(text(schema_sql))
-        await conn.commit()
 
+    # split on semicolon and remove empty statements
+    statements = [stmt.strip() for stmt in schema_sql.split(";") if stmt.strip()]
+
+    async with engine.begin() as conn:
+        for stmt in statements:
+            await conn.execute(text(stmt))
 
 async def seed_data() -> None:
     """Insert dummy data into the database."""
