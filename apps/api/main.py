@@ -277,10 +277,9 @@ async def create_job(
         background_tasks: BackgroundTasks,
         session: AsyncSession = Depends(get_session),
 ):
-    """Submit a new sequence alignment job."""
-    # Validate job type
     if job_req.job_type not in {"global_alignment", "local_alignment", "lcs"}:
         raise HTTPException(status_code=400, detail="Invalid job_type")
+
     job = await jobs.enqueue_alignment_job(
         session=session,
         background_tasks=background_tasks,
@@ -299,19 +298,28 @@ async def get_job(
         job_id: int,
         session: AsyncSession = Depends(get_session),
 ):
-    job = await session.get(models.Job, job_id)
+    stmt = (
+        select(models.Job)
+        .where(models.Job.id == job_id)
+        .options(selectinload(models.Job.logs))
+    )
+    result = await session.execute(stmt)
+    job = result.scalar_one_or_none()
+
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
-    # Load logs
-    await session.refresh(job)
-    logs = [
-        {"timestamp": log.log_timestamp, "level": log.level, "message": log.message}
+
+    base = schemas.Job.from_orm(job).model_dump()
+    base["logs"] = [
+        {
+            "timestamp": log.log_timestamp,
+            "level": log.level,
+            "message": log.message,
+        }
         for log in job.logs
     ]
-    job_dict = schemas.Job.from_orm(job).dict()
-    job_dict["logs"] = logs
-    return job_dict
 
+    return schemas.JobDetail(**base)
 
 @app.post("/search", response_model=Dict[str, Any])
 async def search(
