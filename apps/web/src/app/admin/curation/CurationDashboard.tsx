@@ -153,7 +153,7 @@ function OntologyEditor({
       if (v === '') continue;
       // attempt numeric coercion for known numeric fields
       const num = Number(v);
-      result[k] = !isNaN(num) && v !== '' ? num : v;
+      result[k] = !isNaN(num) ? num : v;
     }
     onSave(result);
   }
