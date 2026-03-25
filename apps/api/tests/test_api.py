@@ -1050,3 +1050,441 @@ async def test_get_search_cursor_pagination(client: AsyncClient, db_session: Asy
     # Union of IDs across pages should equal all created studies
     all_ids = ids1 | ids2
     assert len(all_ids) == len(studies)
+
+
+# ---------------------------------------------------------------------------
+# GET /features/trajectory – Global Gene/Feature Search tests
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_feature_trajectory_no_match(client: AsyncClient):
+    """Returns empty results when no feature with the given name exists."""
+    resp = await client.get("/features/trajectory?feature_name=NONEXISTENT_GENE_XYZ")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["feature_name"] == "NONEXISTENT_GENE_XYZ"
+    assert body["total_datasets"] == 0
+    assert body["results"] == []
+
+
+@pytest.mark.asyncio
+async def test_feature_trajectory_basic(client: AsyncClient, db_session: AsyncSession):
+    """Single feature across two timepoints in one dataset returns correct trajectory."""
+    from datetime import datetime
+
+    study = models.Study(
+        name="Trajectory Basic Study",
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    db_session.add(study)
+    await db_session.flush()
+
+    dataset = models.Dataset(
+        study_id=study.id,
+        name="Trajectory Basic DS",
+        modality="rna_seq",
+        time_unit="hours",
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    db_session.add(dataset)
+    await db_session.flush()
+
+    tp0 = models.Timepoint(dataset_id=dataset.id, label="T0", description="control")
+    tp6 = models.Timepoint(dataset_id=dataset.id, label="T6", description="6 hours")
+    db_session.add_all([tp0, tp6])
+    await db_session.flush()
+
+    sample0 = models.Sample(
+        dataset_id=dataset.id, timepoint_id=tp0.id, name="S1_T0",
+        created_at=datetime.utcnow(), updated_at=datetime.utcnow(),
+    )
+    sample6 = models.Sample(
+        dataset_id=dataset.id, timepoint_id=tp6.id, name="S1_T6",
+        created_at=datetime.utcnow(), updated_at=datetime.utcnow(),
+    )
+    db_session.add_all([sample0, sample6])
+    await db_session.flush()
+
+    feature = models.Feature(dataset_id=dataset.id, name="TP53", feature_type="gene")
+    db_session.add(feature)
+    await db_session.flush()
+
+    m0 = models.Measurement(
+        sample_id=sample0.id, feature_id=feature.id,
+        timepoint_id=tp0.id, value=100.0, measurement_type="rna_tpm",
+        created_at=datetime.utcnow(),
+    )
+    m6 = models.Measurement(
+        sample_id=sample6.id, feature_id=feature.id,
+        timepoint_id=tp6.id, value=300.0, measurement_type="rna_tpm",
+        created_at=datetime.utcnow(),
+    )
+    db_session.add_all([m0, m6])
+    await db_session.commit()
+
+    resp = await client.get("/features/trajectory?feature_name=TP53")
+    assert resp.status_code == 200
+    body = resp.json()
+
+    assert body["feature_name"] == "TP53"
+    assert body["total_datasets"] >= 1
+
+    # Find the result for our study
+    study_result = next(
+        (r for r in body["results"] if r["study_name"] == "Trajectory Basic Study"), None
+    )
+    assert study_result is not None
+
+    ds_result = next(
+        (d for d in study_result["datasets"] if d["dataset_name"] == "Trajectory Basic DS"), None
+    )
+    assert ds_result is not None
+    assert ds_result["feature_name"] == "TP53"
+    assert ds_result["modality"] == "rna_seq"
+    assert ds_result["time_unit"] == "hours"
+
+    traj = ds_result["trajectory"]
+    assert len(traj) == 2
+
+    t0_entry = next(t for t in traj if t["timepoint_label"] == "T0")
+    t6_entry = next(t for t in traj if t["timepoint_label"] == "T6")
+
+    assert t0_entry["is_control"] is True
+    assert t0_entry["mean_value"] == pytest.approx(100.0)
+    assert t0_entry["normalized_value"] == pytest.approx(1.0)
+
+    assert t6_entry["is_control"] is False
+    assert t6_entry["mean_value"] == pytest.approx(300.0)
+    assert t6_entry["normalized_value"] == pytest.approx(3.0)
+
+
+@pytest.mark.asyncio
+async def test_feature_trajectory_case_insensitive(client: AsyncClient, db_session: AsyncSession):
+    """Feature name matching is case-insensitive."""
+    from datetime import datetime
+
+    study = models.Study(
+        name="Case Insensitive Study",
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    db_session.add(study)
+    await db_session.flush()
+
+    dataset = models.Dataset(
+        study_id=study.id, name="CI Dataset", modality="rna_seq",
+        created_at=datetime.utcnow(), updated_at=datetime.utcnow(),
+    )
+    db_session.add(dataset)
+    await db_session.flush()
+
+    tp = models.Timepoint(dataset_id=dataset.id, label="T0")
+    db_session.add(tp)
+    await db_session.flush()
+
+    sample = models.Sample(
+        dataset_id=dataset.id, timepoint_id=tp.id, name="CI_S1",
+        created_at=datetime.utcnow(), updated_at=datetime.utcnow(),
+    )
+    db_session.add(sample)
+    await db_session.flush()
+
+    feature = models.Feature(dataset_id=dataset.id, name="brca1", feature_type="gene")
+    db_session.add(feature)
+    await db_session.flush()
+
+    db_session.add(models.Measurement(
+        sample_id=sample.id, feature_id=feature.id, value=50.0,
+        created_at=datetime.utcnow(),
+    ))
+    await db_session.commit()
+
+    # Query with uppercase – should still find the lowercase "brca1" feature.
+    resp = await client.get("/features/trajectory?feature_name=BRCA1")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["total_datasets"] >= 1
+    study_result = next(
+        (r for r in body["results"] if r["study_name"] == "Case Insensitive Study"), None
+    )
+    assert study_result is not None
+
+
+@pytest.mark.asyncio
+async def test_feature_trajectory_excludes_deleted_study(
+    client: AsyncClient, db_session: AsyncSession
+):
+    """Features in soft-deleted studies are excluded from results."""
+    from datetime import datetime
+
+    deleted_study = models.Study(
+        name="Deleted Traj Study",
+        is_deleted=True,
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    db_session.add(deleted_study)
+    await db_session.flush()
+
+    dataset = models.Dataset(
+        study_id=deleted_study.id, name="DS in Deleted Study", modality="rna_seq",
+        created_at=datetime.utcnow(), updated_at=datetime.utcnow(),
+    )
+    db_session.add(dataset)
+    await db_session.flush()
+
+    feature = models.Feature(
+        dataset_id=dataset.id, name="DELETED_STUDY_GENE_UNIQUE", feature_type="gene"
+    )
+    db_session.add(feature)
+    await db_session.commit()
+
+    resp = await client.get(
+        "/features/trajectory?feature_name=DELETED_STUDY_GENE_UNIQUE"
+    )
+    assert resp.status_code == 200
+    assert resp.json()["total_datasets"] == 0
+
+
+@pytest.mark.asyncio
+async def test_feature_trajectory_excludes_archived_dataset(
+    client: AsyncClient, db_session: AsyncSession
+):
+    """Features in archived datasets are excluded from results."""
+    from datetime import datetime
+
+    study = models.Study(
+        name="Archived DS Study",
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    db_session.add(study)
+    await db_session.flush()
+
+    archived_ds = models.Dataset(
+        study_id=study.id, name="Archived Dataset", modality="rna_seq",
+        is_archived=True,
+        created_at=datetime.utcnow(), updated_at=datetime.utcnow(),
+    )
+    db_session.add(archived_ds)
+    await db_session.flush()
+
+    feature = models.Feature(
+        dataset_id=archived_ds.id, name="ARCHIVED_DS_GENE_UNIQUE", feature_type="gene"
+    )
+    db_session.add(feature)
+    await db_session.commit()
+
+    resp = await client.get(
+        "/features/trajectory?feature_name=ARCHIVED_DS_GENE_UNIQUE"
+    )
+    assert resp.status_code == 200
+    assert resp.json()["total_datasets"] == 0
+
+
+@pytest.mark.asyncio
+async def test_feature_trajectory_normalization_zero_control(
+    client: AsyncClient, db_session: AsyncSession
+):
+    """normalized_value is None when the control timepoint mean is zero."""
+    from datetime import datetime
+
+    study = models.Study(
+        name="Zero Control Study",
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    db_session.add(study)
+    await db_session.flush()
+
+    dataset = models.Dataset(
+        study_id=study.id, name="Zero Control DS", modality="rna_seq",
+        created_at=datetime.utcnow(), updated_at=datetime.utcnow(),
+    )
+    db_session.add(dataset)
+    await db_session.flush()
+
+    tp0 = models.Timepoint(dataset_id=dataset.id, label="T0")
+    tp1 = models.Timepoint(dataset_id=dataset.id, label="T1")
+    db_session.add_all([tp0, tp1])
+    await db_session.flush()
+
+    s0 = models.Sample(
+        dataset_id=dataset.id, timepoint_id=tp0.id, name="ZC_S0",
+        created_at=datetime.utcnow(), updated_at=datetime.utcnow(),
+    )
+    s1 = models.Sample(
+        dataset_id=dataset.id, timepoint_id=tp1.id, name="ZC_S1",
+        created_at=datetime.utcnow(), updated_at=datetime.utcnow(),
+    )
+    db_session.add_all([s0, s1])
+    await db_session.flush()
+
+    feature = models.Feature(
+        dataset_id=dataset.id, name="ZERO_CTRL_GENE_UNIQUE", feature_type="gene"
+    )
+    db_session.add(feature)
+    await db_session.flush()
+
+    # Control value is 0; T1 value is non-zero.
+    db_session.add(models.Measurement(
+        sample_id=s0.id, feature_id=feature.id, value=0.0,
+        created_at=datetime.utcnow(),
+    ))
+    db_session.add(models.Measurement(
+        sample_id=s1.id, feature_id=feature.id, value=200.0,
+        created_at=datetime.utcnow(),
+    ))
+    await db_session.commit()
+
+    resp = await client.get(
+        "/features/trajectory?feature_name=ZERO_CTRL_GENE_UNIQUE"
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+
+    study_result = next(
+        r for r in body["results"] if r["study_name"] == "Zero Control Study"
+    )
+    traj = study_result["datasets"][0]["trajectory"]
+    t0_entry = next(t for t in traj if t["timepoint_label"] == "T0")
+    t1_entry = next(t for t in traj if t["timepoint_label"] == "T1")
+
+    assert t0_entry["mean_value"] == pytest.approx(0.0)
+    assert t0_entry["normalized_value"] is None  # division by zero avoided
+    assert t1_entry["normalized_value"] is None  # no valid control
+
+
+@pytest.mark.asyncio
+async def test_feature_trajectory_multi_sample_mean(
+    client: AsyncClient, db_session: AsyncSession
+):
+    """mean_value is the arithmetic mean over multiple samples at the same timepoint."""
+    from datetime import datetime
+
+    study = models.Study(
+        name="Multi Sample Mean Study",
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    db_session.add(study)
+    await db_session.flush()
+
+    dataset = models.Dataset(
+        study_id=study.id, name="Multi Sample DS", modality="rna_seq",
+        created_at=datetime.utcnow(), updated_at=datetime.utcnow(),
+    )
+    db_session.add(dataset)
+    await db_session.flush()
+
+    tp = models.Timepoint(dataset_id=dataset.id, label="T0")
+    db_session.add(tp)
+    await db_session.flush()
+
+    s1 = models.Sample(
+        dataset_id=dataset.id, timepoint_id=tp.id, name="MS_S1",
+        created_at=datetime.utcnow(), updated_at=datetime.utcnow(),
+    )
+    s2 = models.Sample(
+        dataset_id=dataset.id, timepoint_id=tp.id, name="MS_S2",
+        created_at=datetime.utcnow(), updated_at=datetime.utcnow(),
+    )
+    db_session.add_all([s1, s2])
+    await db_session.flush()
+
+    feature = models.Feature(
+        dataset_id=dataset.id, name="MULTI_SAMPLE_GENE_UNIQUE", feature_type="gene"
+    )
+    db_session.add(feature)
+    await db_session.flush()
+
+    db_session.add(models.Measurement(
+        sample_id=s1.id, feature_id=feature.id, value=40.0,
+        created_at=datetime.utcnow(),
+    ))
+    db_session.add(models.Measurement(
+        sample_id=s2.id, feature_id=feature.id, value=60.0,
+        created_at=datetime.utcnow(),
+    ))
+    await db_session.commit()
+
+    resp = await client.get(
+        "/features/trajectory?feature_name=MULTI_SAMPLE_GENE_UNIQUE"
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+
+    study_result = next(
+        r for r in body["results"] if r["study_name"] == "Multi Sample Mean Study"
+    )
+    traj = study_result["datasets"][0]["trajectory"]
+    assert len(traj) == 1
+    assert traj[0]["mean_value"] == pytest.approx(50.0)
+    assert traj[0]["normalized_value"] == pytest.approx(1.0)  # control == itself
+
+
+@pytest.mark.asyncio
+async def test_feature_trajectory_measurement_type_filter(
+    client: AsyncClient, db_session: AsyncSession
+):
+    """measurement_type query param restricts which measurements contribute."""
+    from datetime import datetime
+
+    study = models.Study(
+        name="MeasType Filter Study",
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    db_session.add(study)
+    await db_session.flush()
+
+    dataset = models.Dataset(
+        study_id=study.id, name="MeasType DS", modality="rna_seq",
+        created_at=datetime.utcnow(), updated_at=datetime.utcnow(),
+    )
+    db_session.add(dataset)
+    await db_session.flush()
+
+    tp = models.Timepoint(dataset_id=dataset.id, label="T0")
+    db_session.add(tp)
+    await db_session.flush()
+
+    sample = models.Sample(
+        dataset_id=dataset.id, timepoint_id=tp.id, name="MT_S1",
+        created_at=datetime.utcnow(), updated_at=datetime.utcnow(),
+    )
+    db_session.add(sample)
+    await db_session.flush()
+
+    feature = models.Feature(
+        dataset_id=dataset.id, name="MEASTYPE_GENE_UNIQUE", feature_type="gene"
+    )
+    db_session.add(feature)
+    await db_session.flush()
+
+    db_session.add(models.Measurement(
+        sample_id=sample.id, feature_id=feature.id,
+        value=100.0, measurement_type="rna_tpm",
+        created_at=datetime.utcnow(),
+    ))
+    db_session.add(models.Measurement(
+        sample_id=sample.id, feature_id=feature.id,
+        value=9999.0, measurement_type="rna_count",
+        created_at=datetime.utcnow(),
+    ))
+    await db_session.commit()
+
+    resp = await client.get(
+        "/features/trajectory?feature_name=MEASTYPE_GENE_UNIQUE&measurement_type=rna_tpm"
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+
+    study_result = next(
+        r for r in body["results"] if r["study_name"] == "MeasType Filter Study"
+    )
+    traj = study_result["datasets"][0]["trajectory"]
+    # Only the rna_tpm measurement should be included.
+    assert traj[0]["mean_value"] == pytest.approx(100.0)

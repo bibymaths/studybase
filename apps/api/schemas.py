@@ -187,3 +187,66 @@ class MatrixResponse(BaseModel):
     # Length == len(features) * len(samples). None where no measurement exists.
     measurements: List[Optional[float]]
     pagination: MatrixPagination
+
+
+# ---------------------------------------------------------------------------
+# Global Gene/Feature Search – trajectory response schemas
+# ---------------------------------------------------------------------------
+
+
+class TimepointTrajectory(BaseModel):
+    """Expression summary for a single timepoint within one feature-dataset pair.
+
+    ``mean_value`` is the arithmetic mean of all sample values at this timepoint.
+    ``normalized_value`` is ``mean_value`` divided by the control timepoint mean
+    (the first chronological timepoint in the dataset).  Both fields are ``None``
+    when there are no measurements at this timepoint.
+    """
+
+    timepoint_id: int
+    timepoint_label: str
+    time_value: Optional[datetime] = None
+    is_control: bool
+    mean_value: Optional[float] = None
+    normalized_value: Optional[float] = None
+    sample_values: List[Optional[float]]
+    sample_ids: List[int]
+
+    model_config = {"from_attributes": True}
+
+
+class DatasetTrajectory(BaseModel):
+    """Expression trajectory of a single feature across all timepoints in one dataset."""
+
+    dataset_id: int
+    dataset_name: str
+    modality: str
+    time_unit: Optional[str] = None
+    feature_id: int
+    feature_name: str
+    feature_type: str
+    trajectory: List[TimepointTrajectory]
+
+    model_config = {"from_attributes": True}
+
+
+class StudyTrajectory(BaseModel):
+    """All dataset trajectories for a queried feature within one study."""
+
+    study_id: int
+    study_name: str
+    datasets: List[DatasetTrajectory]
+
+    model_config = {"from_attributes": True}
+
+
+class FeatureTrajectoryResponse(BaseModel):
+    """Unified cross-study expression trajectory for a queried feature name.
+
+    ``total_datasets`` reflects the number of active (non-deleted, non-archived)
+    datasets that contain at least one feature matching ``feature_name``.
+    """
+
+    feature_name: str
+    total_datasets: int
+    results: List[StudyTrajectory]

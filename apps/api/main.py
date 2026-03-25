@@ -741,6 +741,213 @@ async def delete_measurement(
 
 
 # ---------------------------------------------------------------------------
+# Global Gene/Feature Search – trajectory endpoint
+# ---------------------------------------------------------------------------
+
+@app.get("/features/trajectory", response_model=schemas.FeatureTrajectoryResponse)
+async def get_feature_trajectory(
+    feature_name: str = Query(..., description="Feature name to search for (e.g. TP53)."),
+    measurement_type: Optional[str] = Query(
+        None,
+        description="Restrict to a specific measurement type (e.g. rna_tpm, rna_count).",
+    ),
+    session: AsyncSession = Depends(get_session),
+):
+    """Global Gene/Feature Search.
+
+    Returns the expression trajectory of the requested feature across **all**
+    public (non-deleted, non-archived) datasets, grouped by study.
+
+    For each matching feature the response includes:
+
+    * Timepoints ordered chronologically (by ``time_value`` then ``id``).
+    * Per-timepoint mean expression value averaged across all associated samples.
+    * Values normalised relative to the **control timepoint** — defined as the
+      first (earliest) timepoint in each dataset.  ``normalized_value`` is
+      ``mean_value / control_mean``; it is ``None`` when the control mean is
+      zero or missing.
+    """
+    # ------------------------------------------------------------------
+    # Step 1 – find features whose name matches (case-insensitive) in
+    #          active datasets belonging to active studies.
+    # ------------------------------------------------------------------
+    stmt = (
+        select(models.Feature, models.Dataset, models.Study)
+        .join(models.Dataset, models.Feature.dataset_id == models.Dataset.id)
+        .join(models.Study, models.Dataset.study_id == models.Study.id)
+        .where(
+            func.lower(models.Feature.name) == func.lower(feature_name),
+            models.Dataset.is_deleted.is_(False),
+            models.Dataset.is_archived.is_(False),
+            models.Study.is_deleted.is_(False),
+        )
+    )
+    result = await session.execute(stmt)
+    rows = result.all()
+
+    if not rows:
+        return schemas.FeatureTrajectoryResponse(
+            feature_name=feature_name,
+            total_datasets=0,
+            results=[],
+        )
+
+    feature_ids = [row[0].id for row in rows]
+    dataset_ids = list({row[1].id for row in rows})
+
+    # ------------------------------------------------------------------
+    # Step 2 – fetch timepoints for the matched datasets.
+    # Order by id only here; chronological sort happens in Python to
+    # avoid NULLS LAST dialect differences (SQLite vs PostgreSQL).
+    # ------------------------------------------------------------------
+    tp_stmt = (
+        select(models.Timepoint)
+        .where(models.Timepoint.dataset_id.in_(dataset_ids))
+        .order_by(asc(models.Timepoint.id))
+    )
+    tp_result = await session.execute(tp_stmt)
+    all_timepoints = tp_result.scalars().all()
+
+    # Group and sort timepoints per dataset chronologically.
+    timepoints_by_dataset: Dict[int, List[Any]] = {}
+    for tp in all_timepoints:
+        timepoints_by_dataset.setdefault(tp.dataset_id, []).append(tp)
+    for ds_id in timepoints_by_dataset:
+        timepoints_by_dataset[ds_id].sort(
+            key=lambda tp: (
+                tp.time_value is None,
+                tp.time_value if tp.time_value is not None else datetime.min,
+                tp.id,
+            )
+        )
+
+    # ------------------------------------------------------------------
+    # Step 3 – fetch samples for the matched datasets.
+    # ------------------------------------------------------------------
+    samples_stmt = (
+        select(models.Sample)
+        .where(models.Sample.dataset_id.in_(dataset_ids))
+    )
+    samples_result = await session.execute(samples_stmt)
+    all_samples = samples_result.scalars().all()
+
+    # Index: (dataset_id, timepoint_id) -> [Sample, ...]
+    samples_by_dataset_tp: Dict[tuple, List[Any]] = {}
+    for s in all_samples:
+        key = (s.dataset_id, s.timepoint_id)
+        samples_by_dataset_tp.setdefault(key, []).append(s)
+
+    # ------------------------------------------------------------------
+    # Step 4 – fetch measurements for the matched feature IDs.
+    # ------------------------------------------------------------------
+    m_stmt = select(models.Measurement).where(
+        models.Measurement.feature_id.in_(feature_ids),
+        models.Measurement.is_deleted.is_(False),
+    )
+    if measurement_type:
+        m_stmt = m_stmt.where(models.Measurement.measurement_type == measurement_type)
+    m_result = await session.execute(m_stmt)
+    all_measurements = m_result.scalars().all()
+
+    # Fast lookup: (feature_id, sample_id) -> value
+    measurement_lookup: Dict[tuple, float] = {
+        (m.feature_id, m.sample_id): m.value for m in all_measurements
+    }
+
+    # ------------------------------------------------------------------
+    # Step 5 – assemble the response, grouped by study.
+    # ------------------------------------------------------------------
+    # Build: study_id -> (Study, {dataset_id -> (Dataset, [Feature, ...])})
+    study_index: Dict[int, tuple] = {}
+    for row in rows:
+        feature, dataset, study = row[0], row[1], row[2]
+        if study.id not in study_index:
+            study_index[study.id] = (study, {})
+        ds_map = study_index[study.id][1]
+        if dataset.id not in ds_map:
+            ds_map[dataset.id] = (dataset, [])
+        ds_map[dataset.id][1].append(feature)
+
+    results: List[schemas.StudyTrajectory] = []
+    for study_id, (study, ds_map) in study_index.items():
+        study_datasets: List[schemas.DatasetTrajectory] = []
+
+        for dataset_id, (dataset, features) in ds_map.items():
+            timepoints = timepoints_by_dataset.get(dataset_id, [])
+            control_tp_id: Optional[int] = timepoints[0].id if timepoints else None
+
+            for feature in features:
+                control_mean: Optional[float] = None
+                trajectory: List[schemas.TimepointTrajectory] = []
+
+                for tp in timepoints:
+                    samples_for_tp = samples_by_dataset_tp.get(
+                        (dataset_id, tp.id), []
+                    )
+                    sample_ids = [s.id for s in samples_for_tp]
+                    sample_values: List[Optional[float]] = [
+                        measurement_lookup.get((feature.id, s.id))
+                        for s in samples_for_tp
+                    ]
+                    valid = [v for v in sample_values if v is not None]
+                    mean_val: Optional[float] = (
+                        sum(valid) / len(valid) if valid else None
+                    )
+                    is_ctrl = tp.id == control_tp_id
+                    if is_ctrl:
+                        control_mean = mean_val
+
+                    trajectory.append(
+                        schemas.TimepointTrajectory(
+                            timepoint_id=tp.id,
+                            timepoint_label=tp.label,
+                            time_value=tp.time_value,
+                            is_control=is_ctrl,
+                            mean_value=mean_val,
+                            normalized_value=None,
+                            sample_values=sample_values,
+                            sample_ids=sample_ids,
+                        )
+                    )
+
+                # Back-fill normalized_value relative to the control mean.
+                for t in trajectory:
+                    if (
+                        control_mean is not None
+                        and control_mean != 0.0
+                        and t.mean_value is not None
+                    ):
+                        t.normalized_value = t.mean_value / control_mean
+
+                study_datasets.append(
+                    schemas.DatasetTrajectory(
+                        dataset_id=dataset.id,
+                        dataset_name=dataset.name,
+                        modality=dataset.modality,
+                        time_unit=dataset.time_unit,
+                        feature_id=feature.id,
+                        feature_name=feature.name,
+                        feature_type=feature.feature_type,
+                        trajectory=trajectory,
+                    )
+                )
+
+        results.append(
+            schemas.StudyTrajectory(
+                study_id=study.id,
+                study_name=study.name,
+                datasets=study_datasets,
+            )
+        )
+
+    return schemas.FeatureTrajectoryResponse(
+        feature_name=feature_name,
+        total_datasets=len(dataset_ids),
+        results=results,
+    )
+
+
+# ---------------------------------------------------------------------------
 # Audit log endpoint
 # ---------------------------------------------------------------------------
 
