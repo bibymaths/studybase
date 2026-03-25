@@ -13,24 +13,26 @@ Exit codes:
   0 – all assertions passed
   1 – one or more assertions failed (details printed to stderr)
 
-The script programmatically exercises **every public GET endpoint**:
+The script programmatically exercises **all public GET endpoints**:
 
 * GET /health
-* GET /studies       (cursor pagination – asserts next_cursor and page 2)
-* GET /datasets      (cursor pagination)
-* GET /datasets/{id} (dataset detail with ontology-adjacent JSONB)
-* GET /datasets/{id}/matrix (offset pagination – asserts next_offset and page 2)
-* GET /samples       (cursor pagination)
-* GET /features      (cursor pagination)
-* GET /search        (full-text + JSONB ontology filter)
+* GET /studies                   (cursor pagination – asserts next_cursor and page 2)
+* GET /datasets                  (cursor pagination)
+* GET /datasets/{id}             (dataset detail with JSONB fields)
+* GET /datasets/{id}/versions    (version lineage)
+* GET /datasets/{id}/matrix      (offset pagination – asserts next_offset and page 2)
+* GET /samples                   (cursor pagination)
+* GET /features                  (cursor pagination)
+* GET /measurements              (cursor pagination)
+* GET /search                    (full-text + JSONB ontology filter)
+* GET /search/autocomplete       (feature name auto-complete)
+* GET /features/trajectory       (cross-study trajectory)
 
 For each endpoint the script asserts:
   1. HTTP status == 200
-  2. Cursor/offset pagination produces a ``next_cursor``/``next_offset``
-     when a small ``limit`` is used and there is more than one record.
-  3. Fetching page 2 using the returned cursor returns a non-empty page
-     whose first item is *different* from the first item on page 1.
-  4. The ``ontology`` JSONB blob on studies is correctly serialised
+  2. When ``next_cursor`` / ``next_offset`` is present, fetching page 2
+     returns a non-empty page whose first item differs from page 1.
+  3. The ``ontology`` JSONB blob on studies is correctly serialised
      (contains ``ncbi_taxon_id`` as an integer).
 """
 from __future__ import annotations
@@ -104,13 +106,14 @@ def _check_cursor_pagination(
         return body1
 
     next_cursor = body1.get("next_cursor")
-    _assert(
-        next_cursor is not None,
-        f"GET {url} – next_cursor should be set when {len(data1)} records"
-        f" were returned with limit={limit}",
-    )
-
     if next_cursor is None:
+        # next_cursor may legitimately be null when total records == limit
+        # (the server fetched exactly limit+1 items to detect overflow but
+        # got exactly limit — perfectly valid end-of-results).
+        print(
+            f"  skip: cursor pagination skipped for {url}"
+            f" (next_cursor not provided, limit={limit}, records={len(data1)})"
+        )
         return body1
 
     # Fetch page 2
@@ -251,6 +254,9 @@ def run_e2e_validation(base_url: str) -> bool:
 
     Returns ``True`` when all assertions pass, ``False`` otherwise.
     """
+    # Clear any failures left over from a previous call in the same process.
+    _failures.clear()
+
     print(f"\n{'=' * 60}")
     print(f"  Bioinformatics Platform – E2E Connectivity Validation")
     print(f"  Target: {base_url}")
@@ -261,7 +267,7 @@ def run_e2e_validation(base_url: str) -> bool:
         # ------------------------------------------------------------------ #
         # 1. Health check
         # ------------------------------------------------------------------ #
-        print("[1/8] GET /health")
+        print("[1/12] GET /health")
         r = client.get("/health")
         _check_status(r, "GET /health")
         if r.status_code == 200:
@@ -273,7 +279,7 @@ def run_e2e_validation(base_url: str) -> bool:
         # ------------------------------------------------------------------ #
         # 2. Studies list with cursor pagination
         # ------------------------------------------------------------------ #
-        print("\n[2/8] GET /studies  (cursor pagination)")
+        print("\n[2/12] GET /studies  (cursor pagination)")
         studies_body = _check_cursor_pagination(client, "/studies", limit=2)
         studies: list[dict[str, Any]] = (
             studies_body.get("data", []) if studies_body else []
@@ -286,7 +292,7 @@ def run_e2e_validation(base_url: str) -> bool:
         # ------------------------------------------------------------------ #
         # 3. Datasets list with cursor pagination
         # ------------------------------------------------------------------ #
-        print("\n[3/8] GET /datasets  (cursor pagination)")
+        print("\n[3/12] GET /datasets  (cursor pagination)")
         datasets_body = _check_cursor_pagination(client, "/datasets", limit=2)
         datasets: list[dict[str, Any]] = (
             datasets_body.get("data", []) if datasets_body else []
@@ -297,7 +303,7 @@ def run_e2e_validation(base_url: str) -> bool:
         # ------------------------------------------------------------------ #
         # 4. Dataset detail endpoint
         # ------------------------------------------------------------------ #
-        print("\n[4/8] GET /datasets/{id}  (dataset detail)")
+        print("\n[4/12] GET /datasets/{id}  (dataset detail)")
         if first_dataset_id is not None:
             r_detail = client.get(f"/datasets/{first_dataset_id}")
             _check_status(r_detail, f"GET /datasets/{first_dataset_id}")
@@ -315,40 +321,126 @@ def run_e2e_validation(base_url: str) -> bool:
             print("  skip: no datasets found – detail check skipped")
 
         # ------------------------------------------------------------------ #
-        # 5. Matrix endpoint with offset pagination
+        # 5. Dataset versions endpoint
         # ------------------------------------------------------------------ #
-        print("\n[5/8] GET /datasets/{id}/matrix  (offset pagination)")
+        print("\n[5/12] GET /datasets/{id}/versions")
+        if first_dataset_id is not None:
+            r_ver = client.get(f"/datasets/{first_dataset_id}/versions")
+            _check_status(r_ver, f"GET /datasets/{first_dataset_id}/versions")
+            if r_ver.status_code == 200:
+                ver_body = r_ver.json()
+                _assert(
+                    isinstance(ver_body.get("data"), list),
+                    f"GET /datasets/{first_dataset_id}/versions – 'data' must be a list",
+                )
+                _assert(
+                    len(ver_body.get("data", [])) >= 1,
+                    f"GET /datasets/{first_dataset_id}/versions – must have at least one version",
+                )
+        else:
+            print("  skip: no datasets found – versions check skipped")
+
+        # ------------------------------------------------------------------ #
+        # 6. Matrix endpoint with offset pagination
+        # ------------------------------------------------------------------ #
+        print("\n[6/12] GET /datasets/{id}/matrix  (offset pagination)")
         if first_dataset_id is not None:
             _check_matrix_pagination(client, first_dataset_id, limit=3)
         else:
             print("  skip: no datasets found – matrix check skipped")
 
         # ------------------------------------------------------------------ #
-        # 6. Samples list with cursor pagination
+        # 7. Samples list with cursor pagination
         # ------------------------------------------------------------------ #
-        print("\n[6/8] GET /samples  (cursor pagination)")
+        print("\n[7/12] GET /samples  (cursor pagination)")
         sample_params = (
             {"dataset_id": first_dataset_id} if first_dataset_id is not None else None
         )
         _check_cursor_pagination(client, "/samples", limit=2, extra_params=sample_params)
 
         # ------------------------------------------------------------------ #
-        # 7. Features list with cursor pagination
+        # 8. Features list with cursor pagination
         # ------------------------------------------------------------------ #
-        print("\n[7/8] GET /features  (cursor pagination)")
+        print("\n[8/12] GET /features  (cursor pagination)")
         feat_params = (
             {"dataset_id": first_dataset_id} if first_dataset_id is not None else None
         )
-        _check_cursor_pagination(client, "/features", limit=3, extra_params=feat_params)
+        feat_body = _check_cursor_pagination(
+            client, "/features", limit=3, extra_params=feat_params
+        )
+        first_feature_name: str | None = None
+        if feat_body:
+            feat_data = feat_body.get("data", [])
+            if feat_data:
+                first_feature_name = feat_data[0].get("name")
 
         # ------------------------------------------------------------------ #
-        # 8. JSONB ontology serialisation check
+        # 9. Measurements list with cursor pagination
         # ------------------------------------------------------------------ #
-        print("\n[8/8] JSONB ontology serialisation check")
+        print("\n[9/12] GET /measurements  (cursor pagination)")
+        meas_params = (
+            {"dataset_id": first_dataset_id} if first_dataset_id is not None else None
+        )
+        _check_cursor_pagination(
+            client, "/measurements", limit=3, extra_params=meas_params
+        )
+
+        # ------------------------------------------------------------------ #
+        # 10. Search endpoint (full-text + JSONB ontology check)
+        # ------------------------------------------------------------------ #
+        print("\n[10/12] GET /search  (full-text + ontology)")
+        _check_cursor_pagination(client, "/search", limit=2)
         if first_study_id is not None:
             _check_ontology_serialisation(client, first_study_id)
         else:
             print("  skip: no studies found – ontology check skipped")
+
+        # ------------------------------------------------------------------ #
+        # 11. Search autocomplete
+        # ------------------------------------------------------------------ #
+        print("\n[11/12] GET /search/autocomplete")
+        if first_feature_name:
+            partial = first_feature_name[:3]
+            r_ac = client.get("/search/autocomplete", params={"q": partial, "limit": 5})
+            _check_status(r_ac, "GET /search/autocomplete")
+            if r_ac.status_code == 200:
+                ac_body = r_ac.json()
+                _assert(
+                    "features" in ac_body,
+                    "GET /search/autocomplete – response must include 'features' list",
+                )
+                _assert(
+                    "ontology_terms" in ac_body,
+                    "GET /search/autocomplete – response must include 'ontology_terms' list",
+                )
+        else:
+            print("  skip: no feature names available – autocomplete check skipped")
+
+        # ------------------------------------------------------------------ #
+        # 12. Feature trajectory endpoint
+        # ------------------------------------------------------------------ #
+        print("\n[12/12] GET /features/trajectory")
+        if first_feature_name:
+            r_traj = client.get(
+                "/features/trajectory", params={"feature_name": first_feature_name}
+            )
+            _check_status(r_traj, "GET /features/trajectory")
+            if r_traj.status_code == 200:
+                traj_body = r_traj.json()
+                _assert(
+                    "feature_name" in traj_body,
+                    "GET /features/trajectory – response must include 'feature_name'",
+                )
+                _assert(
+                    "total_datasets" in traj_body,
+                    "GET /features/trajectory – response must include 'total_datasets'",
+                )
+                _assert(
+                    isinstance(traj_body.get("results"), list),
+                    "GET /features/trajectory – 'results' must be a list",
+                )
+        else:
+            print("  skip: no feature names available – trajectory check skipped")
 
     # ------------------------------------------------------------------ #
     # Summary

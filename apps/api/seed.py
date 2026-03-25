@@ -185,10 +185,29 @@ def _build_study_jsonb(
 _BATCH_SIZE = 2000
 
 
-async def _bulk_insert_measurements(session: Any, rows: list[dict]) -> None:
-    """Insert measurement rows in batches to stay within parameter limits."""
-    for start in range(0, len(rows), _BATCH_SIZE):
-        await session.execute(insert(models.Measurement), rows[start : start + _BATCH_SIZE])
+async def _bulk_insert_measurements(
+    session: Any, rows: list[dict] | Any, *, batch_size: int = _BATCH_SIZE
+) -> int:
+    """Insert measurement rows in batches to stay within parameter limits.
+
+    Accepts either a plain ``list[dict]`` or any iterable that yields row
+    dicts.  Using a generator keeps memory usage constant regardless of the
+    total number of rows (important for the 500 000-row Study 1 dataset).
+
+    Returns the total number of rows inserted.
+    """
+    total = 0
+    batch: list[dict] = []
+    for row in rows:
+        batch.append(row)
+        if len(batch) >= batch_size:
+            await session.execute(insert(models.Measurement), batch)
+            total += len(batch)
+            batch = []
+    if batch:
+        await session.execute(insert(models.Measurement), batch)
+        total += len(batch)
+    return total
 
 
 # ---------------------------------------------------------------------------
@@ -248,7 +267,7 @@ async def _seed_study1_rnaseq_massive(session: Any) -> models.Study:
         name="Liver RNA-seq Dataset",
         description="High-throughput bulk RNA-seq profiling of human hepatocellular carcinoma vs. normal liver",
         modality="rna_seq",
-        status="ready",
+        status="ok",
         version=1,
         version_tag="v1",
         is_archived=False,
@@ -308,28 +327,27 @@ async def _seed_study1_rnaseq_massive(session: Any) -> models.Study:
     session.add_all(gene_rows)
     await session.flush()
 
-    # Measurements (feature-major order) – bulk insert
-    now_ts = now
-    meas_rows: list[dict] = []
-    for gf in gene_features:
-        for s in samples:
-            tpm = round(_RNG.lognormvariate(3.0, 1.5), 4)
-            meas_rows.append(
-                {
+    # Measurements – generate and insert incrementally in batches so that
+    # only _BATCH_SIZE dicts are held in memory at a time (500 000 total rows
+    # would otherwise consume ~300 MB of RAM before the first INSERT).
+    def _measurement_rows():
+        for gf in gene_features:
+            for s in samples:
+                yield {
                     "sample_id": s.id,
                     "feature_id": gf.id,
-                    "value": tpm,
+                    "value": round(_RNG.lognormvariate(3.0, 1.5), 4),
                     "unit": "TPM",
                     "measurement_type": "rna_tpm",
                     "is_deleted": False,
-                    "created_at": now_ts,
+                    "created_at": now,
                 }
-            )
-    await _bulk_insert_measurements(session, meas_rows)
+
+    total_inserted = await _bulk_insert_measurements(session, _measurement_rows())
 
     print(
         f"  [Study 1] {len(gene_features)} genes × {len(samples)} samples"
-        f" = {len(meas_rows):,} measurements inserted."
+        f" = {total_inserted:,} measurements inserted."
     )
     return study
 
@@ -384,7 +402,7 @@ async def _seed_study2_timeseries_hours(session: Any) -> models.Study:
         description="Gene expression kinetics after serum shock (0–24 h)",
         modality="time_series",
         time_unit="hours",
-        status="ready",
+        status="ok",
         version=1,
         version_tag="v1",
         is_archived=False,
@@ -524,7 +542,7 @@ async def _seed_study3_timeseries_days(session: Any) -> models.Study:
         description="Transcriptome of embryonic mouse forebrain at E10–E17 (post-coitum days)",
         modality="time_series",
         time_unit="days",
-        status="ready",
+        status="ok",
         version=1,
         version_tag="v1",
         is_archived=False,
@@ -690,7 +708,7 @@ async def _seed_study4_ptm_phosphoproteomics(session: Any) -> models.Study:
         name="Kinome Phosphoproteomics",
         description="Global phosphoproteomics of human PBMCs under cytokine stimulation",
         modality="ptm",
-        status="ready",
+        status="ok",
         version=1,
         version_tag="v1",
         is_archived=False,
@@ -899,7 +917,7 @@ async def _seed_study5_multiomics_celegans(session: Any) -> models.Study:
         name="C. elegans Aging RNA-seq",
         description="Transcriptomic changes during C. elegans aging (day 1–10)",
         modality="rna_seq",
-        status="ready",
+        status="ok",
         version=1,
         version_tag="v1",
         is_archived=False,
@@ -962,7 +980,7 @@ async def _seed_study5_multiomics_celegans(session: Any) -> models.Study:
         name="C. elegans Aging Phosphoproteomics",
         description="Phosphoproteome of C. elegans at larval and adult stages",
         modality="ptm",
-        status="ready",
+        status="ok",
         version=1,
         version_tag="v1",
         is_archived=False,
