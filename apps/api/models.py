@@ -20,7 +20,9 @@ from sqlalchemy import (
     ForeignKey,
     JSON,
     DateTime,
+    Index,
     func,
+    text as sa_text,
 )
 from sqlalchemy.dialects.postgresql import JSONB as _PG_JSONB
 from sqlalchemy.orm import relationship
@@ -85,11 +87,29 @@ class Dataset(Base):
     created_at = Column(DateTime)
     updated_at = Column(DateTime)
     is_deleted = Column(Boolean, nullable=False, default=False)
+    version = Column(Integer, nullable=False, default=1)
+    version_tag = Column(Text, nullable=False, default="v1")
+    is_archived = Column(Boolean, nullable=False, default=False)
+    previous_version_id = Column(_FK_TYPE, ForeignKey("datasets.id", ondelete="SET NULL"))
 
     study = relationship("Study", back_populates="datasets")
     samples = relationship("Sample", back_populates="dataset")
     features = relationship("Feature", back_populates="dataset")
     files = relationship("File", back_populates="dataset")
+
+    __table_args__ = (
+        # Each dataset version may have at most one direct successor.
+        # On PostgreSQL the partial WHERE clause skips NULL entries (an
+        # optimisation); on SQLite the full unique index is created instead
+        # – both databases already treat NULLs as distinct so multiple root
+        # versions (previous_version_id IS NULL) are always allowed.
+        Index(
+            "idx_datasets_unique_previous_version",
+            "previous_version_id",
+            unique=True,
+            postgresql_where=sa_text("previous_version_id IS NOT NULL"),
+        ),
+    )
 
 
 class Timepoint(Base):

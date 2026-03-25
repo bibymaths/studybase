@@ -42,7 +42,11 @@ CREATE TABLE IF NOT EXISTS datasets (
     dataset_qc_metrics  JSONB,
     created_at          TIMESTAMPTZ DEFAULT now(),
     updated_at          TIMESTAMPTZ DEFAULT now(),
-    is_deleted          BOOLEAN NOT NULL DEFAULT FALSE
+    is_deleted          BOOLEAN NOT NULL DEFAULT FALSE,
+    version             INTEGER NOT NULL DEFAULT 1,
+    version_tag         TEXT NOT NULL DEFAULT 'v1',
+    is_archived         BOOLEAN NOT NULL DEFAULT FALSE,
+    previous_version_id BIGINT REFERENCES datasets(id) ON DELETE SET NULL
 );
 
 CREATE TABLE IF NOT EXISTS timepoints (
@@ -208,6 +212,12 @@ CREATE INDEX IF NOT EXISTS idx_measurements_sample ON measurements (sample_id);
 CREATE INDEX IF NOT EXISTS idx_measurements_feature ON measurements (feature_id);
 CREATE INDEX IF NOT EXISTS idx_expression_measurements_gene ON expression_measurements (gene_feature_id);
 CREATE INDEX IF NOT EXISTS idx_ptm_measurements_ptm ON ptm_measurements (ptm_feature_id);
+
+-- Enforce that each dataset version has at most one direct successor.
+-- NULLs are allowed in multiple rows (root versions have no predecessor).
+CREATE UNIQUE INDEX IF NOT EXISTS idx_datasets_unique_previous_version
+    ON datasets (previous_version_id)
+    WHERE previous_version_id IS NOT NULL;
 
 -- -------------------------------------------------------------------------
 -- Audit trigger function
