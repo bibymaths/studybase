@@ -118,10 +118,12 @@ export default function TrajectoryGrid({
   useEffect(() => {
     if (selectedIds.length === 0) {
       setMatrixData(null);
+      setLoading(false);
+      setError(null);
       return;
     }
 
-    let cancelled = false;
+    const controller = new AbortController();
     setLoading(true);
     setError(null);
 
@@ -132,7 +134,9 @@ export default function TrajectoryGrid({
     });
     selectedIds.forEach((id) => params.append('feature_ids', String(id)));
 
-    fetch(`/api/matrix-proxy?${params.toString()}`)
+    fetch(`/api/matrix-proxy?${params.toString()}`, {
+      signal: controller.signal,
+    })
       .then(async (res) => {
         if (!res.ok) {
           const body = (await res
@@ -145,18 +149,18 @@ export default function TrajectoryGrid({
         return res.json() as Promise<MatrixResponse>;
       })
       .then((data) => {
-        if (!cancelled) setMatrixData(data);
+        setMatrixData(data);
       })
       .catch((err) => {
-        if (!cancelled)
-          setError(err instanceof Error ? err.message : 'Unknown error');
+        if (err instanceof Error && err.name === 'AbortError') return;
+        setError(err instanceof Error ? err.message : 'Unknown error');
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        setLoading(false);
       });
 
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [selectedIds, datasetId]);
 
@@ -262,6 +266,15 @@ export default function TrajectoryGrid({
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
   const canSelectMore = selectedIds.length < MAX_SELECTION;
   const yDomain: [number, number] = [globalMin, globalMax];
+
+  /** True when the fetched dataset has a time axis (timepoints linked to samples). */
+  const hasTimepoints = useMemo(
+    () =>
+      matrixData !== null &&
+      matrixData.timepoints.length > 0 &&
+      matrixData.samples.some((s) => s.timepoint_id !== null),
+    [matrixData],
+  );
 
   // ── Render ────────────────────────────────────────────────────────────────────
 
@@ -370,7 +383,7 @@ export default function TrajectoryGrid({
                       tickLine={false}
                       axisLine={{ stroke: '#E5E7EB' }}
                       label={{
-                        value: 'Time',
+                        value: hasTimepoints ? 'Timepoint' : 'Sample',
                         position: 'insideBottom',
                         offset: -10,
                         fontSize: 9,
