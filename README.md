@@ -1,6 +1,6 @@
 # Bioinformatics Data Platform
 
-A production-style scientific data platform for multi-omics research data management, including RNA-seq, PTM/proteomics, time-series and sequence alignment workflows.
+A production-style scientific data platform for multi-omics research data management, including RNA-seq, PTM/proteomics, and time-series studies.
 
 ## Architecture Overview
 
@@ -23,14 +23,14 @@ platform-dev/
 | `main.py` | FastAPI app, all endpoints, cursor pagination |
 | `models.py` | SQLAlchemy ORM models (async-safe) |
 | `schemas.py` | Pydantic v2 response/request models |
-| `jobs.py` | Alignment algorithms + background job orchestration |
+| `manifest_schema.py` | Pydantic v2 study manifest validation (ontology, accessions) |
 | `seed.py` | Reproducible dummy data for local development |
 | `database.py` | Async engine, session factory, dependency injection |
 | `config.py` | Pydantic-settings configuration with env var override |
 
 ### Database (`packages/db/schema.sql`)
 
-Plain PostgreSQL. Core entities: `studies → datasets → (timepoints, samples, features, measurements, files)`. Modality extensions: `gene_features`, `expression_measurements`, `proteins`, `peptides`, `ptm_sites`, `ptm_measurements`. Job system: `jobs`, `job_inputs`, `job_outputs`, `job_params`, `job_logs`.
+Plain PostgreSQL. Core entities: `studies → datasets → (timepoints, samples, features, measurements, files)`. Modality extensions: `gene_features`, `expression_measurements`, `proteins`, `peptides`, `ptm_sites`, `ptm_measurements`.
 
 ### Frontend (`apps/web`)
 
@@ -41,24 +41,20 @@ Next.js 14 App Router with the following pattern:
 
 ### Shared UI (`packages/ui`)
 
-Reusable `"use client"` components: `DataTable`, `RecordTabs`, `MatrixView`, `JobForm`, `JobStatus`, `BrowseShell`.
+Reusable `"use client"` components: `DataTable`, `RecordTabs`, `MatrixView`, `BrowseShell`.
 
 ---
 
 ## Core Data Model
 
 ```
-studies
-  └── datasets (modality: rna_seq | ptm | time_series | alignment)
+studies  (ontology JSONB, accessions JSONB)
+  └── datasets (modality: rna_seq | ptm | time_series)
         ├── timepoints
         ├── samples  (→ timepoint)
         │     └── measurements (→ feature, → timepoint)
         ├── features (feature_type: gene | protein | peptide | ptm_site | ...)
-        ├── files
-        └── jobs
-              ├── job_inputs / job_outputs
-              ├── job_params
-              └── job_logs
+        └── files
 ```
 
 Modality-specific sub-tables extend `features`:
@@ -68,6 +64,28 @@ Modality-specific sub-tables extend `features`:
 | RNA-seq  | `gene_features` | `expression_measurements` |
 | PTM      | `proteins`, `peptides`, `ptm_sites` | `ptm_measurements` |
 
+### JSONB Ontology
+
+Each study carries a `ontology` JSONB column with structured controlled-vocabulary terms:
+
+| Key | Type | Example |
+|-----|------|---------|
+| `ncbi_taxon_id` | `int` | `9606` (Homo sapiens) |
+| `disease` | `str` | `"MONDO:0004975"` |
+| `tissue` | `str` | `"UBERON:0002048"` |
+| `cell_type` | `str` | `"CL:0000236"` |
+
+The search endpoint performs exact-match JSONB filters on these keys alongside full-text search (GIN-indexed `search_vector` tsvector).
+
+### Repository Accessions
+
+The `accessions` JSONB column on `studies` tracks public repository submissions. Ingestion enforces cross-validation rules:
+
+| Modality | Required accession |
+|----------|--------------------|
+| `rna_seq` | NCBI GEO (`GSE…`) **or** SRA (`SRP…`) |
+| `ptm` | PRIDE (`PXD…`) **or** ProteomeXchange (`PXD…`) |
+
 ---
 
 ## API Endpoints
@@ -75,15 +93,22 @@ Modality-specific sub-tables extend `features`:
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | `/health` | Health check |
-| GET | `/studies` | List studies (cursor pagination) |
-| GET | `/datasets?study_id=` | List datasets |
-| GET | `/samples?dataset_id=` | List samples with timepoint |
-| GET | `/features?dataset_id=&feature_type=` | List features |
-| GET | `/measurements?sample_id=&feature_id=` | List measurements |
+| GET | `/studies` | List studies (cursor pagination, `?after=<id>`) |
+| GET | `/datasets?study_id=` | List datasets (cursor pagination) |
+| GET | `/samples?dataset_id=` | List samples with timepoint (cursor pagination) |
+| GET | `/features?dataset_id=&feature_type=` | List features (cursor pagination) |
+| GET | `/measurements?sample_id=&feature_id=` | List measurements (cursor pagination) |
 | GET | `/datasets/{id}/matrix` | Matrix preview (samples × features) |
-| POST | `/jobs` | Submit alignment job |
-| GET | `/jobs/{id}` | Get job detail with logs |
-| POST | `/search` | Search samples + features by term |
+| GET | `/datasets/{id}/versions` | List dataset versions |
+| POST | `/datasets/{id}/new-version` | Archive current version and create next |
+| GET | `/search` | Semantic full-text search on studies with JSONB ontology filters |
+| GET | `/search/autocomplete` | Autocomplete suggestions for the search bar |
+| POST | `/search` | Legacy sample + feature name search |
+| GET | `/features/trajectory` | Expression trajectory for a feature across all public datasets |
+| GET | `/files/{id}` | Download a stored file |
+| GET | `/admin/curation` | Curation dashboard (admin) |
+| PATCH | `/admin/studies/{id}/ontology` | Update study ontology terms (admin) |
+| GET | `/audit-logs` | Audit log stream (admin) |
 
 API documentation is auto-generated at `http://localhost:8000/docs`.
 
@@ -134,36 +159,14 @@ python -m venv .venv && source .venv/bin/activate
 # Install dependencies:
 pip install -r requirements.txt
 
-#cat > .env.example <<EOF
-#STORAGE_DIR=./storage
-#DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:5432/bioinfo
-#EOF 
-
 # Configure database (copy and edit as needed):
-cp .env.example .env  # or set DATABASE_URL directly
+cp .env.example .env  # or export DATABASE_URL directly
 
 # Start the API:
 uvicorn main:app --reload
 
-# Seed the database:
+# Seed the database (run once after the database is up):
 DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:5432/bioinfo python seed.py
-
-# For stopping the API:
-# (Ctrl-C in the terminal window)
-# (Ctrl-C in the Docker container)
-# (docker compose down)
-# (docker compose rm -f)
-# (docker volume prune)
-
-# Connect to your local postgres instance
-psql -U postgres
-
-# Inside the psql prompt, run:
-DROP DATABASE bioinfo;
-CREATE DATABASE bioinfo;
-\q 
-
-
 ```
 
 ### Run frontend outside Docker
@@ -172,13 +175,11 @@ CREATE DATABASE bioinfo;
 cd apps/web
 
 # Install dependencies:
-npm install
+npm ci
 
-## Create a .env.local file:
-#cat > .env.local <<EOF
-#API_INTERNAL_URL=http://localhost:8000
-#NEXT_PUBLIC_API_BASE_URL=http://localhost:8000
-#EOF
+# Create a .env.local file:
+# API_INTERNAL_URL=http://localhost:8000
+# NEXT_PUBLIC_API_BASE_URL=http://localhost:8000
 
 # Start the dev server:
 npm run dev
@@ -208,7 +209,7 @@ ruff check .
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `DATABASE_URL` | `postgresql+asyncpg://postgres:postgres@localhost:5432/bioinfo` | Async PostgreSQL URL |
-| `STORAGE_DIR` | `./storage` | Local storage path for job output files |
+| `STORAGE_DIR` | `./storage` | Local storage path for uploaded and exported files |
 | `S3_ENDPOINT_URL` | — | Optional MinIO/S3 endpoint |
 | `S3_ACCESS_KEY_ID` | — | S3 access key |
 | `S3_SECRET_ACCESS_KEY` | — | S3 secret key |
@@ -221,7 +222,7 @@ ruff check .
 | `API_INTERNAL_URL` | Server components, API proxy routes | Backend URL reachable from the Next.js server process. Use Docker-internal DNS (`http://api:8000`) in Docker, `http://localhost:8000` otherwise. |
 | `NEXT_PUBLIC_API_BASE_URL` | Client-side browser code | Backend URL reachable from the browser. Must be a host-visible URL (`http://localhost:8000` in local dev). |
 
-> **Note:** Browser components do **not** call the backend directly. They route through Next.js API proxy routes (`/api/jobs`, `/api/jobs/[id]`, `/api/matrix-proxy`) which use `API_INTERNAL_URL` internally.
+> **Note:** Browser components do **not** call the backend directly. They route through Next.js API proxy routes (`/api/matrix-proxy`, `/api/search`) which use `API_INTERNAL_URL` internally.
 
 ---
 
@@ -234,21 +235,6 @@ The dataset detail page shows a live matrix of measurements (samples × features
 2. The Next.js API route `/api/matrix-proxy/route.ts` proxies to `GET /datasets/{id}/matrix`
 3. The backend aggregates measurements into a `{rows, samples, summary}` response
 4. The matrix is rendered as an HTML table with per-cell numeric values
-
----
-
-## Job System
-
-Alignment jobs run as FastAPI background tasks.
-
-**Flow:**
-1. User submits a job via `JobForm` → `POST /api/jobs` (Next.js proxy) → `POST /jobs` (backend)
-2. Backend creates a `Job` record (status: `queued`) and schedules `run_alignment_job` as a background task
-3. Background task opens its **own** database session (safe after request session closes)
-4. Task runs the algorithm, writes result to `STORAGE_DIR/jobs/`, updates job status to `completed`
-5. `JobStatus` polls `GET /api/jobs/{id}` (Next.js proxy) until status is terminal
-
-Supported job types: `global_alignment` (Needleman–Wunsch), `local_alignment` (Smith–Waterman), `lcs` (Longest Common Subsequence).
 
 ---
 
@@ -265,11 +251,30 @@ Use `docker compose` (plugin) not `docker-compose` (standalone). The standalone 
 
 ### Schema / seed failures
 
-The `seed.py` script splits `schema.sql` on `;` and executes each statement individually because asyncpg does not accept multi-statement prepared queries. Table creation order in `schema.sql` matches foreign key dependencies.
+`seed.py` splits `schema.sql` using a helper (`_split_sql_statements()` in `apps/api/seed.py`) that tokenises the file and skips semicolons inside dollar-quoted PL/pgSQL blocks (`$$...$$`), ensuring each statement is executed individually (asyncpg does not accept multi-statement prepared queries). Table creation order in `schema.sql` matches foreign key dependencies.
 
 ### Pydantic v2 migration
 
 All schemas use `model_config = {"from_attributes": True}` instead of the v1 `orm_mode = True`. Use `model_validate(obj)` (not `from_orm(obj)`).
+
+### Pydantic v2 data ingestion pipeline
+
+Study manifests (`study_manifest.json`) are validated by `manifest_schema.StudyManifest` before any database writes. Key rules enforced at ingestion time:
+
+- **Ontology** (`OntologyTerms`): `ncbi_taxon_id` must be a positive integer; `disease`, `tissue`, and `cell_type` must be valid CURIE strings (e.g. `MONDO:…`, `UBERON:…`, `CL:…`).
+- **Accessions** (`RepositoryAccessions`): cross-validated per modality — `rna_seq` datasets require a GEO (`GSE…`) or SRA (`SRP…`) accession; `ptm` datasets require a PRIDE or ProteomeXchange (`PXD…`) accession.
+- **Time series**: `time_unit` is required when `modality == "time_series"`.
+- **File consistency**: every `matrix_file` and `sample_metadata_file` declared in a dataset must appear in the study's `file_resources` list.
+- **Checksums**: `checksum_md5` in `FileResource`, when provided, must be a 32-character hex string.
+
+Ingestion is performed by `apps/api/scripts/ingest_study.py`, which reads `DATABASE_URL` from the environment and expects a study directory containing `study_manifest.json`:
+
+```bash
+DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:5432/bioinfo \
+  python apps/api/scripts/ingest_study.py /path/to/study_dir
+```
+
+See `docs/data-ingestion.md` for a full walkthrough.
 
 ### Async ORM lazy loading
 
