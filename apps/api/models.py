@@ -24,7 +24,7 @@ from sqlalchemy import (
     func,
     text as sa_text,
 )
-from sqlalchemy.dialects.postgresql import JSONB as _PG_JSONB
+from sqlalchemy.dialects.postgresql import JSONB as _PG_JSONB, TSVECTOR as _PG_TSVECTOR
 from sqlalchemy.orm import relationship
 
 from database import Base
@@ -35,6 +35,9 @@ _FK_TYPE = BigInteger().with_variant(Integer, "sqlite")
 
 # Use JSONB on PostgreSQL (better indexing/operators), fall back to JSON on SQLite.
 _JSONB = _PG_JSONB().with_variant(JSON(), "sqlite")
+
+# Use TSVECTOR on PostgreSQL for full-text search, fall back to Text on SQLite.
+_TSVECTOR = _PG_TSVECTOR().with_variant(Text, "sqlite")
 
 
 class AuditLog(Base):
@@ -69,6 +72,7 @@ class Study(Base):
     created_at = Column(DateTime)
     updated_at = Column(DateTime)
     is_deleted = Column(Boolean, nullable=False, default=False)
+    search_vector = Column(_TSVECTOR)
 
     datasets = relationship("Dataset", back_populates="study")
 

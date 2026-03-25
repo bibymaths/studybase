@@ -819,3 +819,230 @@ async def test_dataset_schema_includes_versioning_fields(client: AsyncClient, db
     assert body["version"] == 1
     assert body["version_tag"] == "v1"
     assert body["is_archived"] is False
+
+
+# ---------------------------------------------------------------------------
+# GET /search – semantic study search
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_get_search_no_params_returns_all_studies(client: AsyncClient, db_session: AsyncSession):
+    """GET /search with no params returns all non-deleted studies as summaries."""
+    from datetime import datetime
+
+    study = models.Study(
+        name="Search Empty Params Study",
+        description="Some description",
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    db_session.add(study)
+    await db_session.commit()
+
+    resp = await client.get("/search")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert "data" in body
+    assert "next_cursor" in body
+    names = [s["name"] for s in body["data"]]
+    assert "Search Empty Params Study" in names
+
+
+@pytest.mark.asyncio
+async def test_get_search_summary_fields(client: AsyncClient, db_session: AsyncSession):
+    """StudySummary contains lightweight fields and omits heavy ones like publication/is_deleted."""
+    from datetime import datetime
+
+    study = models.Study(
+        name="Summary Fields Study",
+        description="Desc for summary",
+        ontology={"ncbi_taxon_id": "9606"},
+        accessions={"geo": "GSE12345"},
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    db_session.add(study)
+    await db_session.commit()
+
+    resp = await client.get("/search")
+    assert resp.status_code == 200
+    item = next((s for s in resp.json()["data"] if s["name"] == "Summary Fields Study"), None)
+    assert item is not None
+    # Required lightweight fields
+    assert "id" in item
+    assert "name" in item
+    assert item["description"] == "Desc for summary"
+    assert item["ontology"] == {"ncbi_taxon_id": "9606"}
+    assert item["accessions"] == {"geo": "GSE12345"}
+    assert "created_at" in item
+    # Heavy / internal fields must NOT appear
+    assert "publication" not in item
+    assert "is_deleted" not in item
+    assert "updated_at" not in item
+
+
+@pytest.mark.asyncio
+async def test_get_search_fulltext_matches_name(client: AsyncClient, db_session: AsyncSession):
+    """?q= filters studies whose name contains the search term (SQLite ILIKE fallback)."""
+    from datetime import datetime
+
+    study_match = models.Study(
+        name="Alzheimer Disease Cohort",
+        description="Longitudinal proteomics study",
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    study_no_match = models.Study(
+        name="Unrelated Dataset XYZ",
+        description="Nothing relevant",
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    db_session.add_all([study_match, study_no_match])
+    await db_session.commit()
+
+    resp = await client.get("/search?q=alzheimer")
+    assert resp.status_code == 200
+    names = [s["name"] for s in resp.json()["data"]]
+    assert "Alzheimer Disease Cohort" in names
+    assert "Unrelated Dataset XYZ" not in names
+
+
+@pytest.mark.asyncio
+async def test_get_search_fulltext_matches_description(client: AsyncClient, db_session: AsyncSession):
+    """?q= also matches against the study description field."""
+    from datetime import datetime
+
+    study = models.Study(
+        name="Proteomics Study Alpha",
+        description="Parkinson biomarker discovery cohort",
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    db_session.add(study)
+    await db_session.commit()
+
+    resp = await client.get("/search?q=parkinson")
+    assert resp.status_code == 200
+    names = [s["name"] for s in resp.json()["data"]]
+    assert "Proteomics Study Alpha" in names
+
+
+@pytest.mark.asyncio
+async def test_get_search_ontology_filter(client: AsyncClient, db_session: AsyncSession):
+    """Extra query params filter on ontology JSONB keys with exact-match semantics."""
+    from datetime import datetime
+
+    study_human = models.Study(
+        name="Human PBMC Study",
+        description="Single-cell RNA-seq",
+        ontology={"ncbi_taxon_id": "9606", "tissue": "PBMC"},
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    study_mouse = models.Study(
+        name="Mouse Brain Study",
+        description="Mouse bulk RNA-seq",
+        ontology={"ncbi_taxon_id": "10090", "tissue": "brain"},
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    db_session.add_all([study_human, study_mouse])
+    await db_session.commit()
+
+    resp = await client.get("/search?ncbi_taxon_id=9606")
+    assert resp.status_code == 200
+    names = [s["name"] for s in resp.json()["data"]]
+    assert "Human PBMC Study" in names
+    assert "Mouse Brain Study" not in names
+
+
+@pytest.mark.asyncio
+async def test_get_search_combined_fts_and_ontology(client: AsyncClient, db_session: AsyncSession):
+    """Combined ?q= and ontology filters narrow the result set with AND semantics."""
+    from datetime import datetime
+
+    study_a = models.Study(
+        name="Diabetes Time Series A",
+        description="Longitudinal glucose measurements",
+        ontology={"ncbi_taxon_id": "9606", "modality": "time_series"},
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    study_b = models.Study(
+        name="Diabetes Proteomics B",
+        description="Diabetes shotgun proteomics",
+        ontology={"ncbi_taxon_id": "9606", "modality": "proteomics"},
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    db_session.add_all([study_a, study_b])
+    await db_session.commit()
+
+    resp = await client.get("/search?q=diabetes&modality=time_series")
+    assert resp.status_code == 200
+    names = [s["name"] for s in resp.json()["data"]]
+    assert "Diabetes Time Series A" in names
+    assert "Diabetes Proteomics B" not in names
+
+
+@pytest.mark.asyncio
+async def test_get_search_deleted_studies_excluded(client: AsyncClient, db_session: AsyncSession):
+    """Soft-deleted studies are never surfaced by GET /search."""
+    from datetime import datetime
+
+    study = models.Study(
+        name="Deleted Search Study",
+        description="Should never appear",
+        is_deleted=True,
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    db_session.add(study)
+    await db_session.commit()
+
+    resp = await client.get("/search?q=deleted")
+    assert resp.status_code == 200
+    names = [s["name"] for s in resp.json()["data"]]
+    assert "Deleted Search Study" not in names
+
+
+@pytest.mark.asyncio
+async def test_get_search_invalid_ontology_key_rejected(client: AsyncClient):
+    """Ontology filter keys containing invalid characters return HTTP 400."""
+    resp = await client.get("/search?bad-key=value")
+    assert resp.status_code == 400
+    assert "Invalid ontology filter key" in resp.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_get_search_cursor_pagination(client: AsyncClient, db_session: AsyncSession):
+    """GET /search honours cursor and limit query parameters."""
+    from datetime import datetime
+
+    studies = [
+        models.Study(
+            name=f"Paginated Search Study {i}",
+            created_at=datetime.utcnow(),
+            updated_at=datetime.utcnow(),
+        )
+        for i in range(5)
+    ]
+    db_session.add_all(studies)
+    await db_session.commit()
+
+    resp1 = await client.get("/search?q=paginated+search+study&limit=3")
+    assert resp1.status_code == 200
+    body1 = resp1.json()
+    assert len(body1["data"]) == 3
+    assert body1["next_cursor"] is not None
+
+    resp2 = await client.get(f"/search?q=paginated+search+study&limit=3&cursor={body1['next_cursor']}")
+    assert resp2.status_code == 200
+    body2 = resp2.json()
+    # Should get the remaining 2 studies (or whatever is left)
+    assert len(body2["data"]) >= 1
+    # No ID overlap between pages
+    ids1 = {s["id"] for s in body1["data"]}
+    ids2 = {s["id"] for s in body2["data"]}
+    assert ids1.isdisjoint(ids2)

@@ -7,13 +7,14 @@ expose the relational data stored in PostgreSQL.
 """
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from typing import Optional, List, Dict, Any
 
 from pathlib import Path
 from fastapi.responses import FileResponse
-from fastapi import FastAPI, Depends, HTTPException, Query
-from sqlalchemy import select, and_, asc
+from fastapi import FastAPI, Depends, HTTPException, Query, Request
+from sqlalchemy import select, and_, asc, or_, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -521,6 +522,108 @@ async def get_file(
         filename=file_path.name,
         headers={"Content-Disposition": f'attachment; filename="{file_path.name}"'},
     )
+
+# Regex for valid JSONB ontology filter keys (alphanumeric + underscore, must
+# start with a letter or underscore).  Validated to prevent JSON path injection
+# on SQLite where paths are interpolated into strings.
+_ONTOLOGY_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+@app.get("/search", response_model=Dict[str, Any])
+async def search_studies(
+        request: Request,
+        q: Optional[str] = Query(None, description="Full-text search query applied to study name and description"),
+        limit: int = Query(50, gt=0, le=100),
+        cursor: Optional[int] = Query(None),
+        session: AsyncSession = Depends(get_session),
+):
+    """Semantic search over studies.
+
+    **Full-text search** (``q``) uses a pre-computed ``tsvector`` (PostgreSQL)
+    for highly efficient ranking and phrase matching, falling back to an
+    ILIKE scan on other engines (e.g., SQLite used in tests).
+
+    **Ontology filters** — any extra query parameter that is *not* one of
+    ``q``, ``limit``, or ``cursor`` is treated as an exact-match filter on a
+    key inside the ``studies.ontology`` JSONB column.  For example::
+
+        GET /search?q=diabetes&ncbi_taxon_id=9606&modality=time_series
+
+    Multiple ontology filters are combined with AND semantics.
+
+    Returns paginated, lightweight :class:`schemas.StudySummary` objects.
+    """
+    reserved = {"q", "limit", "cursor"}
+    ontology_filters: Dict[str, str] = {
+        k: v
+        for k, v in request.query_params.items()
+        if k not in reserved
+    }
+
+    # Validate ontology filter keys to prevent path injection.
+    for key in ontology_filters:
+        if not _ONTOLOGY_KEY_RE.match(key):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Invalid ontology filter key: {key!r}. Keys must match [A-Za-z_][A-Za-z0-9_]*.",
+            )
+
+    stmt = select(models.Study).where(models.Study.is_deleted.is_(False))
+
+    # Determine the underlying database dialect without acquiring a new connection.
+    # session.get_bind() returns the bound engine (AsyncEngine in production,
+    # AsyncEngine wrapping aiosqlite in tests) – accessing .dialect is a pure
+    # attribute lookup with no I/O.
+    is_postgres = session.get_bind().dialect.name == "postgresql"
+
+    # Full-text search filter.
+    if q:
+        if is_postgres:
+            # Use the pre-computed tsvector column (indexed via GIN) for fast FTS.
+            stmt = stmt.where(
+                models.Study.search_vector.op("@@")(
+                    func.plainto_tsquery("english", q)
+                )
+            )
+        else:
+            # SQLite fallback: simple case-insensitive substring match.
+            like_q = f"%{q.lower()}%"
+            stmt = stmt.where(
+                or_(
+                    models.Study.name.ilike(like_q),
+                    models.Study.description.ilike(like_q),
+                )
+            )
+
+    # JSONB ontology exact-match filters.
+    for key, value in ontology_filters.items():
+        if is_postgres:
+            # ->> extracts the value as text; avoids JSON type coercion issues.
+            stmt = stmt.where(models.Study.ontology[key].astext == value)
+        else:
+            # SQLite: json_extract returns unquoted string values.
+            stmt = stmt.where(
+                func.json_extract(models.Study.ontology, f"$.{key}") == value
+            )
+
+    # Cursor-based pagination.
+    if cursor is not None:
+        stmt = stmt.where(models.Study.id > cursor)
+    stmt = stmt.order_by(asc(models.Study.id)).limit(limit + 1)
+
+    result = await session.execute(stmt)
+    items = result.scalars().all()
+
+    next_cursor = None
+    if len(items) > limit:
+        next_cursor = items[-1].id
+        items = items[:-1]
+
+    return {
+        "data": [schemas.StudySummary.model_validate(item) for item in items],
+        "next_cursor": next_cursor,
+    }
+
 
 @app.post("/search", response_model=Dict[str, Any])
 async def search(

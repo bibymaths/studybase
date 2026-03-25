@@ -28,7 +28,8 @@ CREATE TABLE IF NOT EXISTS studies (
     accessions     JSONB,
     created_at     TIMESTAMPTZ DEFAULT now(),
     updated_at     TIMESTAMPTZ DEFAULT now(),
-    is_deleted     BOOLEAN NOT NULL DEFAULT FALSE
+    is_deleted     BOOLEAN NOT NULL DEFAULT FALSE,
+    search_vector  TSVECTOR
 );
 
 CREATE TABLE IF NOT EXISTS datasets (
@@ -218,6 +219,40 @@ CREATE INDEX IF NOT EXISTS idx_ptm_measurements_ptm ON ptm_measurements (ptm_fea
 CREATE UNIQUE INDEX IF NOT EXISTS idx_datasets_unique_previous_version
     ON datasets (previous_version_id)
     WHERE previous_version_id IS NOT NULL;
+
+-- -------------------------------------------------------------------------
+-- Full-text search support for studies
+-- search_vector is a pre-computed tsvector of name || description so that
+-- GIN-indexed @@ queries can run without scanning every row.
+-- -------------------------------------------------------------------------
+CREATE INDEX IF NOT EXISTS idx_studies_fts ON studies USING GIN (search_vector);
+
+-- GIN index on the ontology JSONB column for fast containment / key queries.
+CREATE INDEX IF NOT EXISTS idx_studies_ontology ON studies USING GIN (ontology);
+
+-- Trigger function: keep search_vector current whenever name or description change.
+CREATE OR REPLACE FUNCTION studies_search_vector_update()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    NEW.search_vector :=
+        to_tsvector('english',
+            coalesce(NEW.name, '') || ' ' || coalesce(NEW.description, ''));
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_studies_search_vector ON studies;
+CREATE TRIGGER trg_studies_search_vector
+    BEFORE INSERT OR UPDATE OF name, description ON studies
+    FOR EACH ROW EXECUTE FUNCTION studies_search_vector_update();
+
+-- Back-fill for rows inserted before the trigger existed.
+UPDATE studies
+    SET search_vector = to_tsvector('english',
+        coalesce(name, '') || ' ' || coalesce(description, ''))
+    WHERE search_vector IS NULL;
 
 -- -------------------------------------------------------------------------
 -- Audit trigger function
