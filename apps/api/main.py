@@ -7,12 +7,16 @@ expose the relational data stored in PostgreSQL.
 """
 from __future__ import annotations
 
+import csv
+import io
+import json
 import re
+import zipfile
 from datetime import datetime
 from typing import Optional, List, Dict, Any, Tuple
 
 from pathlib import Path
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from fastapi import FastAPI, Depends, HTTPException, Query, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy import select, and_, asc, or_, func, String
@@ -500,6 +504,172 @@ async def get_dataset_matrix(
             next_offset=next_offset,
         ),
     )
+
+
+@app.get("/datasets/{dataset_id}/export")
+async def export_dataset(
+    dataset_id: int,
+    session: AsyncSession = Depends(get_session),
+):
+    """Export a dataset as a ZIP archive containing a study manifest and matrix CSV.
+
+    The archive contains two files:
+
+    * ``study_manifest.json`` – a fully populated manifest in the strict schema
+      format expected by the ingestion pipeline, including ontology terms,
+      repository accessions, and publication metadata drawn from the parent
+      study record.
+    * ``<dataset_name>_matrix.csv`` – the complete feature × sample expression
+      matrix for the **latest** (non-archived) version of the dataset, in the
+      ``index_col=0`` CSV format that ``ingest_study.py`` requires (features as
+      rows, samples as columns, empty top-left cell).
+
+    Returns 404 when the dataset or its parent study cannot be found.
+    """
+    # ------------------------------------------------------------------
+    # 1. Fetch dataset and its parent study
+    # ------------------------------------------------------------------
+    stmt = (
+        select(models.Dataset)
+        .options(selectinload(models.Dataset.study))
+        .where(
+            models.Dataset.id == dataset_id,
+            models.Dataset.is_deleted.is_(False),
+        )
+    )
+    result = await session.execute(stmt)
+    dataset = result.scalar_one_or_none()
+    if dataset is None:
+        raise HTTPException(status_code=404, detail="Dataset not found")
+
+    study = dataset.study
+    if study is None or study.is_deleted:
+        raise HTTPException(status_code=404, detail="Parent study not found")
+
+    # ------------------------------------------------------------------
+    # 2. Fetch features and samples (ordered for stable output)
+    # ------------------------------------------------------------------
+    feat_result = await session.execute(
+        select(models.Feature)
+        .where(models.Feature.dataset_id == dataset_id)
+        .order_by(models.Feature.id)
+    )
+    features = feat_result.scalars().all()
+
+    sample_result = await session.execute(
+        select(models.Sample)
+        .where(models.Sample.dataset_id == dataset_id)
+        .order_by(models.Sample.id)
+    )
+    samples = sample_result.scalars().all()
+
+    # ------------------------------------------------------------------
+    # 3. Fetch non-deleted measurements and build (feature_id, sample_id)
+    #    lookup table for O(1) access during CSV construction
+    # ------------------------------------------------------------------
+    lookup: Dict[tuple, float] = {}
+    if features and samples:
+        feature_ids = [f.id for f in features]
+        sample_ids = [s.id for s in samples]
+        meas_result = await session.execute(
+            select(
+                models.Measurement.feature_id,
+                models.Measurement.sample_id,
+                models.Measurement.value,
+            ).where(
+                models.Measurement.feature_id.in_(feature_ids),
+                models.Measurement.sample_id.in_(sample_ids),
+                models.Measurement.is_deleted.is_(False),
+            )
+        )
+        lookup = {(row.feature_id, row.sample_id): row.value for row in meas_result}
+
+    # ------------------------------------------------------------------
+    # 4. Build matrix CSV in memory (pandas index_col=0 compatible)
+    #    Format:  "",sample1,sample2,...
+    #             feature_A,1.0,2.0,...
+    # ------------------------------------------------------------------
+    # Sanitise the dataset name to produce a safe filename component.
+    safe_name = re.sub(r"[^\w\-]", "_", dataset.name)
+    csv_filename = f"{safe_name}_matrix.csv"
+
+    csv_buf = io.StringIO()
+    writer = csv.writer(csv_buf)
+    # Header row: empty top-left cell, then one column per sample
+    writer.writerow([""] + [s.name for s in samples])
+    # Data rows: feature name followed by measurement values (empty string for NaN)
+    for feat in features:
+        row: List[Any] = [feat.name]
+        for samp in samples:
+            val = lookup.get((feat.id, samp.id))
+            row.append("" if val is None else val)
+        writer.writerow(row)
+
+    # ------------------------------------------------------------------
+    # 5. Reconstruct study_manifest.json from DB JSONB fields
+    # ------------------------------------------------------------------
+    ontology_data: Dict[str, Any] = study.ontology or {}
+    # Build ontology block, omitting None values for optional fields
+    ontology_block: Dict[str, Any] = {
+        "ncbi_taxon_id": ontology_data.get("ncbi_taxon_id"),
+    }
+    for opt_key in ("tissue_bto", "disease_mondo", "mod_unimod"):
+        val = ontology_data.get(opt_key)
+        if val is not None:
+            ontology_block[opt_key] = val
+
+    # Dataset entry within the manifest
+    dataset_entry: Dict[str, Any] = {
+        "name": dataset.name,
+        "modality": dataset.modality,
+        "matrix_file": csv_filename,
+    }
+    if dataset.description:
+        dataset_entry["description"] = dataset.description
+    if dataset.time_unit:
+        dataset_entry["time_unit"] = dataset.time_unit
+
+    manifest_dict: Dict[str, Any] = {
+        "study_name": study.name,
+        "file_resources": [
+            {
+                "filename": csv_filename,
+                "file_type": "text/csv",
+                "description": f"Expression matrix for dataset '{dataset.name}'",
+            }
+        ],
+        "datasets": [dataset_entry],
+        "ontology": ontology_block,
+    }
+    if study.description is not None:
+        manifest_dict["description"] = study.description
+
+    publication_data: Dict[str, Any] = study.publication or {}
+    publication_block = {k: v for k, v in publication_data.items() if v is not None}
+    if publication_block:
+        manifest_dict["publication"] = publication_block
+
+    accessions_data: Dict[str, Any] = study.accessions or {}
+    accessions_block = {k: v for k, v in accessions_data.items() if v is not None}
+    if accessions_block:
+        manifest_dict["accessions"] = accessions_block
+
+    # ------------------------------------------------------------------
+    # 6. Package both files into an in-memory ZIP and stream it
+    # ------------------------------------------------------------------
+    zip_buf = io.BytesIO()
+    with zipfile.ZipFile(zip_buf, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("study_manifest.json", json.dumps(manifest_dict, indent=2))
+        zf.writestr(csv_filename, csv_buf.getvalue())
+    zip_buf.seek(0)
+
+    zip_filename = f"dataset_{dataset_id}_export.zip"
+    return StreamingResponse(
+        zip_buf,
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{zip_filename}"'},
+    )
+
 
 @app.get("/files/{file_id}")
 async def get_file(

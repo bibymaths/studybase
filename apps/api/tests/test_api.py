@@ -1678,3 +1678,206 @@ async def test_autocomplete_ontology_disease_match(client: AsyncClient, db_sessi
     assert "colorectal cancer" in ont_values
     keys = [t["key"] for t in body["ontology_terms"] if t["value"] == "colorectal cancer"]
     assert "disease" in keys
+
+
+# ---------------------------------------------------------------------------
+# GET /datasets/{id}/export
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_export_dataset_not_found(client: AsyncClient):
+    """Non-existent dataset returns 404."""
+    resp = await client.get("/datasets/999999/export")
+    assert resp.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_export_dataset_returns_zip(client: AsyncClient, db_session: AsyncSession):
+    """A valid dataset returns a ZIP file with the expected members."""
+    import io
+    import zipfile
+    import json
+    import csv
+    from datetime import datetime
+
+    study = models.Study(
+        name="Export Study",
+        description="A study for export testing",
+        ontology={"ncbi_taxon_id": 9606, "tissue_bto": "BTO:0000567"},
+        accessions={"geo": "GSE99999"},
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    db_session.add(study)
+    await db_session.flush()
+
+    dataset = models.Dataset(
+        study_id=study.id,
+        name="export_ds",
+        description="dataset desc",
+        modality="rna_seq",
+        version=1,
+        version_tag="v1",
+        is_archived=False,
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    db_session.add(dataset)
+    await db_session.flush()
+
+    feature = models.Feature(dataset_id=dataset.id, name="GENE_A", feature_type="gene")
+    sample = models.Sample(dataset_id=dataset.id, name="SAMPLE_1")
+    db_session.add(feature)
+    db_session.add(sample)
+    await db_session.flush()
+
+    measurement = models.Measurement(
+        feature_id=feature.id,
+        sample_id=sample.id,
+        value=3.14,
+        is_deleted=False,
+    )
+    db_session.add(measurement)
+    await db_session.commit()
+
+    resp = await client.get(f"/datasets/{dataset.id}/export")
+    assert resp.status_code == 200
+    assert resp.headers["content-type"] == "application/zip"
+    assert "attachment" in resp.headers["content-disposition"]
+    assert f"dataset_{dataset.id}_export.zip" in resp.headers["content-disposition"]
+
+    # Parse the ZIP
+    zf = zipfile.ZipFile(io.BytesIO(resp.content))
+    names = zf.namelist()
+    assert "study_manifest.json" in names
+    assert "export_ds_matrix.csv" in names
+
+    # Validate manifest
+    manifest = json.loads(zf.read("study_manifest.json"))
+    assert manifest["study_name"] == "Export Study"
+    assert manifest["description"] == "A study for export testing"
+    assert manifest["ontology"]["ncbi_taxon_id"] == 9606
+    assert manifest["ontology"]["tissue_bto"] == "BTO:0000567"
+    assert manifest["accessions"]["geo"] == "GSE99999"
+    assert len(manifest["datasets"]) == 1
+    ds_entry = manifest["datasets"][0]
+    assert ds_entry["name"] == "export_ds"
+    assert ds_entry["modality"] == "rna_seq"
+    assert ds_entry["matrix_file"] == "export_ds_matrix.csv"
+    assert any(fr["filename"] == "export_ds_matrix.csv" for fr in manifest["file_resources"])
+
+    # Validate CSV content
+    csv_text = zf.read("export_ds_matrix.csv").decode()
+    reader = list(csv.reader(csv_text.splitlines()))
+    # Header row: empty first cell, then sample names
+    assert reader[0][0] == ""
+    assert reader[0][1] == "SAMPLE_1"
+    # Data row: feature name, then value
+    assert reader[1][0] == "GENE_A"
+    assert float(reader[1][1]) == pytest.approx(3.14)
+
+
+@pytest.mark.asyncio
+async def test_export_dataset_empty_matrix(client: AsyncClient, db_session: AsyncSession):
+    """Dataset with no features/samples still returns a valid (header-only) CSV."""
+    import io
+    import zipfile
+    import json
+    import csv
+    from datetime import datetime
+
+    study = models.Study(
+        name="Empty Export Study",
+        ontology={"ncbi_taxon_id": 10090},
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    db_session.add(study)
+    await db_session.flush()
+
+    dataset = models.Dataset(
+        study_id=study.id,
+        name="empty_ds",
+        modality="time_series",
+        time_unit="hours",
+        version=1,
+        version_tag="v1",
+        is_archived=False,
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    db_session.add(dataset)
+    await db_session.commit()
+
+    resp = await client.get(f"/datasets/{dataset.id}/export")
+    assert resp.status_code == 200
+
+    zf = zipfile.ZipFile(io.BytesIO(resp.content))
+    manifest = json.loads(zf.read("study_manifest.json"))
+    assert manifest["datasets"][0]["time_unit"] == "hours"
+
+    # CSV should have just the header row with an empty first cell and no columns
+    csv_text = zf.read("empty_ds_matrix.csv").decode()
+    reader = list(csv.reader(csv_text.splitlines()))
+    assert len(reader) == 1
+    assert reader[0] == [""]
+
+
+@pytest.mark.asyncio
+async def test_export_dataset_sparse_measurements(client: AsyncClient, db_session: AsyncSession):
+    """Missing (feature, sample) pairs produce empty cells in the CSV."""
+    import io
+    import zipfile
+    import csv
+    from datetime import datetime
+
+    study = models.Study(
+        name="Sparse Export Study",
+        ontology={"ncbi_taxon_id": 9606},
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    db_session.add(study)
+    await db_session.flush()
+
+    dataset = models.Dataset(
+        study_id=study.id,
+        name="sparse_ds",
+        modality="rna_seq",
+        version=1,
+        version_tag="v1",
+        is_archived=False,
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    db_session.add(dataset)
+    await db_session.flush()
+
+    f1 = models.Feature(dataset_id=dataset.id, name="GENE_X", feature_type="gene")
+    f2 = models.Feature(dataset_id=dataset.id, name="GENE_Y", feature_type="gene")
+    s1 = models.Sample(dataset_id=dataset.id, name="S1")
+    s2 = models.Sample(dataset_id=dataset.id, name="S2")
+    db_session.add_all([f1, f2, s1, s2])
+    await db_session.flush()
+
+    # Only one measurement: GENE_X × S1
+    db_session.add(models.Measurement(feature_id=f1.id, sample_id=s1.id, value=7.0, is_deleted=False))
+    await db_session.commit()
+
+    resp = await client.get(f"/datasets/{dataset.id}/export")
+    assert resp.status_code == 200
+
+    zf = zipfile.ZipFile(io.BytesIO(resp.content))
+    csv_text = zf.read("sparse_ds_matrix.csv").decode()
+    reader = list(csv.reader(csv_text.splitlines()))
+
+    # Header
+    assert reader[0] == ["", "S1", "S2"]
+    # GENE_X row: value for S1 present, S2 absent (empty)
+    gene_x_row = next(r for r in reader[1:] if r[0] == "GENE_X")
+    assert float(gene_x_row[1]) == pytest.approx(7.0)
+    assert gene_x_row[2] == ""
+    # GENE_Y row: both absent
+    gene_y_row = next(r for r in reader[1:] if r[0] == "GENE_Y")
+    assert gene_y_row[1] == ""
+    assert gene_y_row[2] == ""
