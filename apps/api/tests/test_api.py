@@ -1765,6 +1765,9 @@ async def test_export_dataset_returns_zip(client: AsyncClient, db_session: Async
     assert ds_entry["modality"] == "rna_seq"
     assert ds_entry["matrix_file"] == "export_ds_matrix.csv"
     assert any(fr["filename"] == "export_ds_matrix.csv" for fr in manifest["file_resources"])
+    # Verify the manifest satisfies the ingestion schema contract
+    import manifest_schema as ms
+    ms.StudyManifest.model_validate(manifest)
 
     # Validate CSV content
     csv_text = zf.read("export_ds_matrix.csv").decode()
@@ -1834,6 +1837,7 @@ async def test_export_dataset_sparse_measurements(client: AsyncClient, db_sessio
     study = models.Study(
         name="Sparse Export Study",
         ontology={"ncbi_taxon_id": 9606},
+        accessions={"geo": "GSE77777"},
         created_at=datetime.utcnow(),
         updated_at=datetime.utcnow(),
     )
@@ -1881,3 +1885,104 @@ async def test_export_dataset_sparse_measurements(client: AsyncClient, db_sessio
     gene_y_row = next(r for r in reader[1:] if r[0] == "GENE_Y")
     assert gene_y_row[1] == ""
     assert gene_y_row[2] == ""
+
+
+@pytest.mark.asyncio
+async def test_export_archived_dataset_returns_404(client: AsyncClient, db_session: AsyncSession):
+    """Archived (non-latest) dataset versions cannot be exported."""
+    from datetime import datetime
+
+    study = models.Study(
+        name="Archived Export Study",
+        ontology={"ncbi_taxon_id": 9606},
+        accessions={"geo": "GSE11111"},
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    db_session.add(study)
+    await db_session.flush()
+
+    archived_dataset = models.Dataset(
+        study_id=study.id,
+        name="archived_ds",
+        modality="rna_seq",
+        version=1,
+        version_tag="v1",
+        is_archived=True,  # This version has been superseded
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    db_session.add(archived_dataset)
+    await db_session.commit()
+
+    resp = await client.get(f"/datasets/{archived_dataset.id}/export")
+    assert resp.status_code == 404
+    assert "archived" in resp.json()["detail"].lower()
+
+
+@pytest.mark.asyncio
+async def test_export_dataset_missing_ncbi_taxon_returns_422(
+    client: AsyncClient, db_session: AsyncSession
+):
+    """A study whose ontology block is missing ncbi_taxon_id returns 422."""
+    from datetime import datetime
+
+    study = models.Study(
+        name="No Taxon Study",
+        ontology={},  # ncbi_taxon_id missing
+        accessions={"geo": "GSE22222"},
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    db_session.add(study)
+    await db_session.flush()
+
+    dataset = models.Dataset(
+        study_id=study.id,
+        name="no_taxon_ds",
+        modality="rna_seq",
+        version=1,
+        version_tag="v1",
+        is_archived=False,
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    db_session.add(dataset)
+    await db_session.commit()
+
+    resp = await client.get(f"/datasets/{dataset.id}/export")
+    assert resp.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_export_dataset_rna_seq_without_accessions_returns_422(
+    client: AsyncClient, db_session: AsyncSession
+):
+    """An rna_seq dataset whose parent study has no GEO/SRA accession returns 422."""
+    from datetime import datetime
+
+    study = models.Study(
+        name="No Accessions Study",
+        ontology={"ncbi_taxon_id": 9606},
+        accessions=None,  # rna_seq requires GEO or SRA
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    db_session.add(study)
+    await db_session.flush()
+
+    dataset = models.Dataset(
+        study_id=study.id,
+        name="no_acc_ds",
+        modality="rna_seq",
+        version=1,
+        version_tag="v1",
+        is_archived=False,
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    db_session.add(dataset)
+    await db_session.commit()
+
+    resp = await client.get(f"/datasets/{dataset.id}/export")
+    assert resp.status_code == 422

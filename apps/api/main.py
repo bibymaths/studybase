@@ -11,6 +11,7 @@ import csv
 import io
 import json
 import re
+import tempfile
 import zipfile
 from datetime import datetime
 from typing import Optional, List, Dict, Any, Tuple
@@ -19,12 +20,14 @@ from pathlib import Path
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi import FastAPI, Depends, HTTPException, Query, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from pydantic import ValidationError
 from sqlalchemy import select, and_, asc, or_, func, String
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from collections import deque
 
+import manifest_schema
 import models
 import schemas
 from database import get_session
@@ -520,14 +523,18 @@ async def export_dataset(
       repository accessions, and publication metadata drawn from the parent
       study record.
     * ``<dataset_name>_matrix.csv`` – the complete feature × sample expression
-      matrix for the **latest** (non-archived) version of the dataset, in the
-      ``index_col=0`` CSV format that ``ingest_study.py`` requires (features as
-      rows, samples as columns, empty top-left cell).
+      matrix for the dataset, in the ``index_col=0`` CSV format that
+      ``ingest_study.py`` requires (features as rows, samples as columns,
+      empty top-left cell).
 
-    Returns 404 when the dataset or its parent study cannot be found.
+    Returns 404 when the dataset is not found, deleted, or already archived.
+    Returns 422 when the study record is missing metadata required by the
+    ingestion schema (e.g. ``ncbi_taxon_id``, accessions for rna_seq/ptm).
     """
     # ------------------------------------------------------------------
-    # 1. Fetch dataset and its parent study
+    # 1. Fetch dataset and its parent study.
+    #    Only non-archived datasets are exportable; archived versions are
+    #    historical snapshots and should not be re-ingested.
     # ------------------------------------------------------------------
     stmt = (
         select(models.Dataset)
@@ -535,12 +542,13 @@ async def export_dataset(
         .where(
             models.Dataset.id == dataset_id,
             models.Dataset.is_deleted.is_(False),
+            models.Dataset.is_archived.is_(False),
         )
     )
     result = await session.execute(stmt)
     dataset = result.scalar_one_or_none()
     if dataset is None:
-        raise HTTPException(status_code=404, detail="Dataset not found")
+        raise HTTPException(status_code=404, detail="Dataset not found or already archived")
 
     study = dataset.study
     if study is None or study.is_deleted:
@@ -654,18 +662,39 @@ async def export_dataset(
     if accessions_block:
         manifest_dict["accessions"] = accessions_block
 
+    # Validate the reconstructed manifest against the strict ingestion schema.
+    # This ensures the exported archive can be re-ingested without modification.
+    # A 422 is returned when the study record is missing required metadata.
+    try:
+        manifest_schema.StudyManifest.model_validate(manifest_dict)
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Study record is missing metadata required for export: {exc.errors()}",
+        )
+
     # ------------------------------------------------------------------
-    # 6. Package both files into an in-memory ZIP and stream it
+    # 6. Package both files into a ZIP archive.
+    #    Use SpooledTemporaryFile so the buffer spills to disk when the
+    #    archive exceeds 10 MB, avoiding OOM for large datasets.
     # ------------------------------------------------------------------
-    zip_buf = io.BytesIO()
-    with zipfile.ZipFile(zip_buf, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
+    spooled: Any = tempfile.SpooledTemporaryFile(max_size=10 * 1024 * 1024)
+    with zipfile.ZipFile(spooled, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
         zf.writestr("study_manifest.json", json.dumps(manifest_dict, indent=2))
         zf.writestr(csv_filename, csv_buf.getvalue())
-    zip_buf.seek(0)
+    spooled.seek(0)
+
+    def _iter_chunks(buf: Any, chunk_size: int = 65536):
+        """Yield fixed-size binary chunks from a file-like object."""
+        while True:
+            chunk = buf.read(chunk_size)
+            if not chunk:
+                break
+            yield chunk
 
     zip_filename = f"dataset_{dataset_id}_export.zip"
     return StreamingResponse(
-        zip_buf,
+        _iter_chunks(spooled),
         media_type="application/zip",
         headers={"Content-Disposition": f'attachment; filename="{zip_filename}"'},
     )
