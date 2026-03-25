@@ -4,10 +4,12 @@ import { NextRequest, NextResponse } from 'next/server';
  * Proxy: POST /api/admin/datasets/[id]/new-version → API_INTERNAL_URL/datasets/{id}/new-version
  *
  * Triggers the archive-and-version flow for a dataset: archives the current
- * version and creates a fresh successor with incremented version number.
+ * version and creates a fresh successor with incremented version number.  The
+ * caller's Authorization and Cookie headers are forwarded so the backend can
+ * enforce its admin key check.
  */
 export async function POST(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: { id: string } },
 ) {
   const { id } = params;
@@ -16,9 +18,16 @@ export async function POST(
   }
 
   const apiBaseUrl = process.env.API_INTERNAL_URL || 'http://localhost:8000';
+
+  const upstreamHeaders: HeadersInit = {};
+  const authorization = req.headers.get('authorization');
+  if (authorization) upstreamHeaders['authorization'] = authorization;
+  const cookie = req.headers.get('cookie');
+  if (cookie) upstreamHeaders['cookie'] = cookie;
+
   const res = await fetch(
     `${apiBaseUrl}/datasets/${encodeURIComponent(id)}/new-version`,
-    { method: 'POST' },
+    { method: 'POST', headers: upstreamHeaders },
   );
   const text = await res.text();
   return new NextResponse(text, {

@@ -4,12 +4,67 @@ Tests for the Curator Dashboard API endpoints:
   PATCH /admin/studies/{id}/ontology
 """
 from datetime import datetime
+from typing import AsyncGenerator
 
 import pytest
-from httpx import AsyncClient
-from sqlalchemy.ext.asyncio import AsyncSession
+import pytest_asyncio
+from httpx import AsyncClient, ASGITransport
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 import models
+from database import get_session
+from main import app, require_admin_key
+
+
+# ---------------------------------------------------------------------------
+# Module-local client fixture that also bypasses admin key auth.
+#
+# This shadows the conftest `client` fixture for all tests in this module so
+# that happy-path tests can call the admin endpoints without a real API key.
+# ---------------------------------------------------------------------------
+
+
+@pytest_asyncio.fixture
+async def client(db_session: AsyncSession) -> AsyncGenerator[AsyncClient, None]:
+    async def override_get_session():
+        yield db_session
+
+    async def override_admin():
+        return None
+
+    app.dependency_overrides[get_session] = override_get_session
+    app.dependency_overrides[require_admin_key] = override_admin
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as ac:
+        yield ac
+    app.dependency_overrides.clear()
+
+
+# ---------------------------------------------------------------------------
+# Auth guard tests (use a raw client that does NOT bypass the guard)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_curation_rejects_when_no_key_configured():
+    """GET /admin/curation returns 403 when ADMIN_API_KEY is not set."""
+    # Auth short-circuits before DB access so no db override is needed.
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as ac:
+        resp = await ac.get("/admin/curation")
+    assert resp.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_patch_ontology_rejects_when_no_key_configured():
+    """PATCH /admin/studies/{id}/ontology returns 403 when ADMIN_API_KEY is not set."""
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as ac:
+        resp = await ac.patch(
+            "/admin/studies/1/ontology",
+            json={"ontology": {"ncbi_taxon_id": 9606}},
+        )
+    assert resp.status_code == 403
 
 
 # ---------------------------------------------------------------------------
@@ -132,6 +187,54 @@ async def test_curation_excludes_deleted_datasets(
     ds_names = [d["name"] for d in row["datasets"]]
     assert "AliveDS" in ds_names
     assert "DeadDS" not in ds_names
+
+
+@pytest.mark.asyncio
+async def test_curation_excludes_archived_datasets(
+    client: AsyncClient, db_session: AsyncSession
+):
+    """Archived datasets must not appear in the study's dataset list."""
+    study = models.Study(
+        name="Study With Archived DS",
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    db_session.add(study)
+    await db_session.flush()
+
+    ds_active = models.Dataset(
+        study_id=study.id,
+        name="ActiveDS",
+        modality="rna_seq",
+        is_deleted=False,
+        is_archived=False,
+        version=2,
+        version_tag="v2",
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    ds_archived = models.Dataset(
+        study_id=study.id,
+        name="ArchivedDS",
+        modality="rna_seq",
+        is_deleted=False,
+        is_archived=True,
+        version=1,
+        version_tag="v1",
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    db_session.add_all([ds_active, ds_archived])
+    await db_session.commit()
+
+    resp = await client.get("/admin/curation")
+    assert resp.status_code == 200
+    rows = resp.json()["data"]
+    row = next((r for r in rows if r["name"] == "Study With Archived DS"), None)
+    assert row is not None
+    ds_names = [d["name"] for d in row["datasets"]]
+    assert "ActiveDS" in ds_names
+    assert "ArchivedDS" not in ds_names
 
 
 @pytest.mark.asyncio

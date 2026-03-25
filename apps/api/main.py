@@ -14,6 +14,7 @@ from typing import Optional, List, Dict, Any, Tuple
 from pathlib import Path
 from fastapi.responses import FileResponse
 from fastapi import FastAPI, Depends, HTTPException, Query, Request
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy import select, and_, asc, or_, func, String
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -1002,8 +1003,33 @@ def _ontology_completeness(ontology: Optional[dict]) -> float:
     return round(present / len(_ONTOLOGY_EXPECTED_KEYS), 2)
 
 
+_http_bearer = HTTPBearer(auto_error=False)
+
+
+async def require_admin_key(
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(_http_bearer),
+) -> None:
+    """Require a valid Bearer token for admin endpoints.
+
+    The expected token is read from the ``ADMIN_API_KEY`` environment variable
+    (see ``config.Settings``).  When the variable is not set the endpoint
+    always returns **403** so that admin routes are never accidentally exposed
+    on unconfigured deployments.
+    """
+    from config import get_settings
+    settings = get_settings()
+    if not settings.admin_api_key:
+        raise HTTPException(
+            status_code=403,
+            detail="Admin API key is not configured on this server.",
+        )
+    if credentials is None or credentials.credentials != settings.admin_api_key:
+        raise HTTPException(status_code=403, detail="Invalid or missing admin API key.")
+
+
 @app.get("/admin/curation", response_model=Dict[str, Any])
 async def get_curation_dashboard(
+    _: None = Depends(require_admin_key),
     session: AsyncSession = Depends(get_session),
 ):
     """Return all ingested studies with per-dataset QA/QC status and ontology
@@ -1025,7 +1051,9 @@ async def get_curation_dashboard(
 
     rows = []
     for study in studies:
-        active_datasets = [d for d in study.datasets if not d.is_deleted]
+        active_datasets = [
+            d for d in study.datasets if not d.is_deleted and not d.is_archived
+        ]
         rows.append(
             schemas.StudyCurationRow(
                 id=study.id,
@@ -1049,6 +1077,7 @@ async def get_curation_dashboard(
 async def update_study_ontology(
     study_id: int,
     body: schemas.OntologyUpdateRequest,
+    _: None = Depends(require_admin_key),
     session: AsyncSession = Depends(get_session),
 ):
     """Replace the ontology JSONB for a study and return the updated record.

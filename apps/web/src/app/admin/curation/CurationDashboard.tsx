@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, Fragment } from 'react';
 import Link from 'next/link';
 import {
   useReactTable,
@@ -127,15 +127,23 @@ function OntologyEditor({
   const [jsonError, setJsonError] = useState<string | null>(null);
 
   function handleChange(key: string, val: string) {
+    setJsonError(null);
     setFields((prev) => ({ ...prev, [key]: val }));
   }
 
   function addExtraKey() {
     const k = extraKey.trim();
-    if (k && !(k in fields)) {
-      setFields((prev) => ({ ...prev, [k]: '' }));
+    if (!k) {
+      setJsonError('Key name cannot be empty.');
+      return;
     }
+    if (k in fields) {
+      setJsonError(`Key "${k}" already exists.`);
+      return;
+    }
+    setFields((prev) => ({ ...prev, [k]: '' }));
     setExtraKey('');
+    setJsonError(null);
   }
 
   function removeKey(key: string) {
@@ -151,9 +159,12 @@ function OntologyEditor({
     const result: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(fields)) {
       if (v === '') continue;
-      // attempt numeric coercion for known numeric fields
-      const num = Number(v);
-      result[k] = !isNaN(num) ? num : v;
+      if (k === 'ncbi_taxon_id') {
+        const num = Number(v);
+        result[k] = !isNaN(num) ? num : v;
+      } else {
+        result[k] = v;
+      }
     }
     onSave(result);
   }
@@ -618,7 +629,7 @@ export default function CurationDashboard({
             </tr>
           ) : (
             table.getRowModel().rows.map((row) => (
-              <>
+              <Fragment key={row.id}>
                 <tr key={row.id} className="hover:bg-gray-50">
                   {row.getVisibleCells().map((cell) => (
                     <td
@@ -683,7 +694,7 @@ export default function CurationDashboard({
                     </td>
                   </tr>
                 )}
-              </>
+              </Fragment>
             ))
           )}
         </tbody>
