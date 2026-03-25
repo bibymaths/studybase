@@ -134,10 +134,10 @@ python -m venv .venv && source .venv/bin/activate
 # Install dependencies:
 pip install -r requirements.txt
 
-cat > .env.example <<EOF
-STORAGE_DIR=./storage
-DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:5432/bioinfo
-EOF 
+#cat > .env.example <<EOF
+#STORAGE_DIR=./storage
+#DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:5432/bioinfo
+#EOF 
 
 # Configure database (copy and edit as needed):
 cp .env.example .env  # or set DATABASE_URL directly
@@ -147,6 +147,23 @@ uvicorn main:app --reload
 
 # Seed the database:
 DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:5432/bioinfo python seed.py
+
+# For stopping the API:
+# (Ctrl-C in the terminal window)
+# (Ctrl-C in the Docker container)
+# (docker compose down)
+# (docker compose rm -f)
+# (docker volume prune)
+
+# Connect to your local postgres instance
+psql -U postgres
+
+# Inside the psql prompt, run:
+DROP DATABASE bioinfo;
+CREATE DATABASE bioinfo;
+\q 
+
+
 ```
 
 ### Run frontend outside Docker
@@ -157,11 +174,11 @@ cd apps/web
 # Install dependencies:
 npm install
 
-# Create a .env.local file:
-cat > .env.local <<EOF
-API_INTERNAL_URL=http://localhost:8000
-NEXT_PUBLIC_API_BASE_URL=http://localhost:8000
-EOF
+## Create a .env.local file:
+#cat > .env.local <<EOF
+#API_INTERNAL_URL=http://localhost:8000
+#NEXT_PUBLIC_API_BASE_URL=http://localhost:8000
+#EOF
 
 # Start the dev server:
 npm run dev
