@@ -8,9 +8,22 @@ without breaking clients.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Optional
+from typing import Any, Dict, Optional
 
 from pydantic import BaseModel
+
+
+class AuditLog(BaseModel):
+    id: int
+    table_name: str
+    record_id: int
+    operation: str
+    old_data: Optional[Dict[str, Any]] = None
+    new_data: Optional[Dict[str, Any]] = None
+    changed_at: datetime
+    user_id: Optional[str] = None
+
+    model_config = {"from_attributes": True}
 
 
 class StudyBase(BaseModel):
@@ -25,6 +38,7 @@ class Study(StudyBase):
     publication: Optional[dict] = None
     ontology: Optional[dict] = None
     accessions: Optional[dict] = None
+    is_deleted: bool = False
     model_config = {"from_attributes": True}
 
 
@@ -40,6 +54,7 @@ class Dataset(DatasetBase):
     time_unit: Optional[str] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
+    is_deleted: bool = False
 
     model_config = {"from_attributes": True}
 
@@ -94,5 +109,6 @@ class Measurement(BaseModel):
     unit: Optional[str] = None
     measurement_type: Optional[str] = None
     created_at: Optional[datetime] = None
+    is_deleted: bool = False
 
     model_config = {"from_attributes": True}
