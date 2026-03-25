@@ -85,17 +85,51 @@ export default function DatasetDistributionView({
     setLoading(true);
     setError(null);
 
+    const controller = new AbortController();
+    const { signal } = controller;
+
     // Fetch the first 500 features as a representative sample for distribution QA.
-    fetch(`/api/matrix-proxy?datasetId=${encodeURIComponent(datasetId)}&limit=500&offset=0`)
-      .then((res) => {
-        if (!res.ok) throw new Error(`Matrix fetch failed (HTTP ${res.status})`);
+    fetch(
+      `/api/matrix-proxy?datasetId=${encodeURIComponent(datasetId)}&limit=500&offset=0`,
+      { signal }
+    )
+      .then(async (res) => {
+        if (!res.ok) {
+          let message = `Matrix fetch failed (HTTP ${res.status})`;
+          try {
+            const body = await res.json();
+            if (body && typeof body === 'object') {
+              const detail =
+                (body as Record<string, unknown>).detail ??
+                (body as Record<string, unknown>).error;
+              if (typeof detail === 'string' && detail.trim()) {
+                message = `Matrix fetch failed: ${detail}`;
+              }
+            }
+          } catch {
+            // Ignore JSON parse errors and fall back to the status-based message.
+          }
+          throw new Error(message);
+        }
         return res.json() as Promise<MatrixResponse>;
       })
       .then((data) => setMatrixData(data))
-      .catch((err: unknown) =>
-        setError(err instanceof Error ? err.message : 'Unknown error')
-      )
-      .finally(() => setLoading(false));
+      .catch((err: unknown) => {
+        if (err instanceof Error && err.name === 'AbortError') {
+          // Ignore fetch aborts triggered by effect cleanup.
+          return;
+        }
+        setError(err instanceof Error ? err.message : 'Unknown error');
+      })
+      .finally(() => {
+        if (!signal.aborted) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      controller.abort();
+    };
   }, [datasetId]);
 
   // ── Derived lookup maps ─────────────────────────────────────────────────────
@@ -130,26 +164,46 @@ export default function DatasetDistributionView({
     [matrixData]
   );
 
-  // ── Build Plotly traces ─────────────────────────────────────────────────────
+  // Reset groupBy to 'none' when the selected mode is no longer available
+  // (e.g. dataset switches to one with no timepoints/sample types).
+  useEffect(() => {
+    if (groupBy === 'sample_type' && !hasSampleTypes) {
+      setGroupBy('none');
+    } else if (groupBy === 'timepoint' && !hasTimepoints) {
+      setGroupBy('none');
+    }
+  }, [groupBy, hasSampleTypes, hasTimepoints]);
 
-  const traces = useMemo((): Plotly.Data[] => {
+  // ── Per-sample value arrays (memoized independently of groupBy) ─────────────
+
+  /**
+   * Pre-compute per-sample finite measurement values in a single
+   * O(n_features × n_samples) pass.  This memo only re-runs when the
+   * underlying matrix data changes, not when the user toggles groupBy.
+   */
+  const perSample = useMemo((): number[][] => {
     if (!matrixData) return [];
-
-    const { samples: matSamples, measurements } = matrixData;
+    const { samples: matSamples, measurements, features } = matrixData;
     const nSamples = matSamples.length;
-    const nFeatures = matrixData.features.length;
-
+    const nFeatures = features.length;
     if (nSamples === 0 || nFeatures === 0) return [];
 
-    // Pre-compute per-sample values in a single O(n_features × n_samples) pass
-    // to avoid repeated full-array scans when iterating over samples.
-    const perSample: number[][] = Array.from({ length: nSamples }, () => []);
+    const result: number[][] = Array.from({ length: nSamples }, () => []);
     for (let i = 0; i < nFeatures; i++) {
       for (let j = 0; j < nSamples; j++) {
         const v = measurements[i * nSamples + j];
-        if (v != null && Number.isFinite(v)) perSample[j].push(v);
+        if (v != null && Number.isFinite(v)) result[j].push(v);
       }
     }
+    return result;
+  }, [matrixData]);
+
+  // ── Build Plotly traces ─────────────────────────────────────────────────────
+
+  const traces = useMemo((): Plotly.Data[] => {
+    if (!matrixData || perSample.length === 0) return [];
+
+    const { samples: matSamples } = matrixData;
 
     if (groupBy === 'none') {
       // One box trace per sample column.
@@ -167,7 +221,7 @@ export default function DatasetDistributionView({
     const groupValues = new Map<string, number[]>();
     const groupOrder: string[] = [];
 
-    for (let j = 0; j < nSamples; j++) {
+    for (let j = 0; j < matSamples.length; j++) {
       const s = matSamples[j];
       let label: string;
 
@@ -197,7 +251,7 @@ export default function DatasetDistributionView({
       marker: { size: 3 },
       hovertemplate: `<b>${label}</b><br>value: %{y:.3f}<extra></extra>`,
     }));
-  }, [matrixData, groupBy, sampleTypeMap, timepointLabelMap]);
+  }, [perSample, matrixData, groupBy, sampleTypeMap, timepointLabelMap]);
 
   // ── Plotly layout ───────────────────────────────────────────────────────────
 
