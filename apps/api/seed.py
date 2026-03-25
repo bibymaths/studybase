@@ -654,7 +654,6 @@ async def _seed_study4_ptm_phosphoproteomics(session: Any) -> models.Study:
     n_proteins = 30
     peptides_per_protein = 4
     ptm_sites_per_peptide = 2
-    n_samples = 12  # 4 conditions × 3 replicates
 
     # Unimod PTM ontology identifiers
     unimod_ids = ["UNIMOD:21", "UNIMOD:4", "UNIMOD:35", "UNIMOD:1"]

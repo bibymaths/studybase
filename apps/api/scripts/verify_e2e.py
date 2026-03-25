@@ -258,7 +258,7 @@ def run_e2e_validation(base_url: str) -> bool:
     _failures.clear()
 
     print(f"\n{'=' * 60}")
-    print(f"  Bioinformatics Platform – E2E Connectivity Validation")
+    print("  Bioinformatics Platform – E2E Connectivity Validation")
     print(f"  Target: {base_url}")
     print(f"{'=' * 60}\n")
 
