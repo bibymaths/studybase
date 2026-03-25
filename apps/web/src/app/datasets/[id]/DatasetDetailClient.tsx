@@ -1,6 +1,7 @@
 'use client';
 import MatrixClient from './MatrixClient';
 import TimeSeriesChart from './TimeSeriesChart';
+import TrajectoryGrid from './TrajectoryGrid';
 
 import { DataTable, RecordTabs, MatrixView } from '@bioinfo/ui';
 import type { ColumnDef } from '@tanstack/react-table';
@@ -64,6 +65,12 @@ export default function DatasetDetailClient({
           {
             label: 'Chart',
             content: <TimeSeriesChart datasetId={datasetId} />,
+          },
+          {
+            label: 'Trajectory Grid',
+            content: (
+              <TrajectoryGrid datasetId={datasetId} features={features} />
+            ),
           },
         ]}
       />
