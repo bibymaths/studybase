@@ -80,6 +80,8 @@ class Dataset(Base):
     description = Column(Text)
     modality = Column(String, nullable=False)
     time_unit = Column(Text)
+    status = Column(Text)
+    dataset_qc_metrics = Column(_JSONB)
     created_at = Column(DateTime)
     updated_at = Column(DateTime)
     is_deleted = Column(Boolean, nullable=False, default=False)

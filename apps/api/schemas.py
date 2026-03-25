@@ -55,6 +55,8 @@ class Dataset(DatasetBase):
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
     is_deleted: bool = False
+    status: Optional[str] = None
+    dataset_qc_metrics: Optional[Dict[str, Any]] = None
 
     model_config = {"from_attributes": True}
 

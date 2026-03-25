@@ -38,6 +38,7 @@ if str(_API_DIR) not in sys.path:
 
 import models  # noqa: E402
 from manifest_schema import StudyManifest  # noqa: E402
+from validate_dataset_qc import run_qc_pipeline  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Logging setup
@@ -407,6 +408,8 @@ async def _ingest_dataset(
         "n_samples": len(sample_rows),
         "n_features": len(feature_rows),
         "n_measurements": n_measurements,
+        "dataset_id": dataset_row.id,
+        "matrix_file": ds_manifest.matrix_file,
     }
 
 
@@ -478,6 +481,38 @@ async def main(study_dir_str: str) -> None:
         sys.exit(2)
     finally:
         await engine.dispose()
+
+    # Step 5: Background QA validation pipeline – runs immediately after the
+    # ingestion transaction commits successfully.  A failure here does NOT
+    # abort the pipeline; the ingested data is preserved and the error is
+    # logged so operators can re-run QA manually if needed.
+    logger.info("=== Running background QA validation pipeline ===")
+    engine_qc = create_async_engine(db_url, echo=False)
+    maker_qc = async_sessionmaker(bind=engine_qc, expire_on_commit=False, class_=AsyncSession)
+    try:
+        async with maker_qc() as qc_session:
+            for ds_summary in summary["datasets"]:
+                dataset_id = ds_summary.get("dataset_id")
+                matrix_file = ds_summary.get("matrix_file")
+                if dataset_id is None or matrix_file is None:
+                    logger.warning(
+                        "Skipping QA for dataset '%s': summary is missing "
+                        "dataset_id or matrix_file (got %r).",
+                        ds_summary.get("name", "<unknown>"),
+                        ds_summary,
+                    )
+                    continue
+                matrix_df = validated_matrices[matrix_file]
+                await run_qc_pipeline(qc_session, dataset_id, matrix_df)
+        logger.info("QA validation pipeline completed for all datasets.")
+    except Exception as exc:
+        logger.warning(
+            "QA validation pipeline encountered an error (study data is preserved): %s",
+            exc,
+            exc_info=True,
+        )
+    finally:
+        await engine_qc.dispose()
 
     elapsed = time.monotonic() - start_time
 
