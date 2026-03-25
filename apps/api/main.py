@@ -11,6 +11,8 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Optional, List, Dict, Any
 
+from pathlib import Path
+from fastapi.responses import FileResponse
 from fastapi import FastAPI, Depends, HTTPException, Query, BackgroundTasks
 from sqlalchemy import select, and_, asc
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -321,6 +323,29 @@ async def get_job(
     ]
 
     return schemas.JobDetail(**base)
+
+@app.get("/files/{file_id}")
+async def get_file(
+    file_id: int,
+    session: AsyncSession = Depends(get_session),
+):
+    stmt = select(models.File).where(models.File.id == file_id)
+    result = await session.execute(stmt)
+    file_record = result.scalar_one_or_none()
+
+    if not file_record:
+        raise HTTPException(status_code=404, detail="File not found")
+
+    file_path = Path(file_record.path)
+    if not file_path.exists():
+        raise HTTPException(status_code=404, detail="File not found on disk")
+
+    return FileResponse(
+        path=str(file_path),
+        media_type=file_record.file_type or "application/octet-stream",
+        filename=file_path.name,
+        headers={"Content-Disposition": f'attachment; filename="{file_path.name}"'},
+    )
 
 @app.post("/search", response_model=Dict[str, Any])
 async def search(
