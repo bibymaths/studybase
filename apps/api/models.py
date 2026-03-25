@@ -20,6 +20,7 @@ from sqlalchemy import (
     JSON,
     DateTime,
 )
+from sqlalchemy.dialects.postgresql import JSONB as _PG_JSONB
 from sqlalchemy.orm import relationship
 
 from database import Base
@@ -28,6 +29,9 @@ from database import Base
 _PK_TYPE = BigInteger().with_variant(Integer, "sqlite")
 _FK_TYPE = BigInteger().with_variant(Integer, "sqlite")
 
+# Use JSONB on PostgreSQL (better indexing/operators), fall back to JSON on SQLite.
+_JSONB = _PG_JSONB().with_variant(JSON(), "sqlite")
+
 
 class Study(Base):
     __tablename__ = "studies"
@@ -35,9 +39,9 @@ class Study(Base):
     id = Column(_PK_TYPE, primary_key=True, autoincrement=True, index=True)
     name = Column(Text, nullable=False)
     description = Column(Text)
-    publication = Column(JSON)
-    ontology = Column(JSON)
-    accessions = Column(JSON)
+    publication = Column(_JSONB)
+    ontology = Column(_JSONB)
+    accessions = Column(_JSONB)
     created_at = Column(DateTime)
     updated_at = Column(DateTime)
 

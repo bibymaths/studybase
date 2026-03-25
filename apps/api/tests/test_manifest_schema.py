@@ -1,11 +1,6 @@
 """Tests for the StudyManifest Pydantic v2 data contracts."""
-import sys
-import os
-
 import pytest
 from pydantic import ValidationError
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
 from manifest_schema import (
     DatasetManifest,
@@ -170,6 +165,14 @@ class TestRepositoryAccessions:
     def test_invalid_pride(self):
         with pytest.raises(ValidationError):
             RepositoryAccessions(pride="PRIDE000001")
+
+    def test_valid_proteome_exchange(self):
+        a = RepositoryAccessions(proteome_exchange="PXD000001")
+        assert a.proteome_exchange == "PXD000001"
+
+    def test_invalid_proteome_exchange(self):
+        with pytest.raises(ValidationError):
+            RepositoryAccessions(proteome_exchange="PROTEOMX000001")
 
 
 # ---------------------------------------------------------------------------

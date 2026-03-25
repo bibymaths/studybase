@@ -29,7 +29,6 @@ from pathlib import Path
 
 import pandas as pd
 from pydantic import ValidationError
-from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 # Allow running from the scripts/ subdirectory or directly from apps/api/
@@ -79,7 +78,15 @@ def validate_manifest(study_dir: Path) -> StudyManifest:
         )
 
     logger.info("Validating manifest: %s", manifest_path)
-    raw = json.loads(manifest_path.read_text(encoding="utf-8"))
+    raw_text = manifest_path.read_text(encoding="utf-8")
+    try:
+        raw = json.loads(raw_text)
+    except json.JSONDecodeError as exc:
+        logger.critical("Manifest JSON decoding failed: %s", exc)
+        raise ValueError(
+            f"study_manifest.json is not valid JSON: {exc}"
+        ) from exc
+
     try:
         manifest = StudyManifest.model_validate(raw)
     except ValidationError as exc:
@@ -140,12 +147,12 @@ def validate_matrix_csv(matrix_path: Path) -> pd.DataFrame:
     numeric_df = df.apply(pd.to_numeric, errors="coerce")
     non_numeric_mask = df.notna() & numeric_df.isna()
     if non_numeric_mask.any().any():
+        # Vectorized extraction of offending (row, column) coordinates
+        bad_series = non_numeric_mask.stack()
         bad_cells = [
             f"row='{r}', col='{c}'"
-            for r in df.index
-            for c in df.columns
-            if non_numeric_mask.loc[r, c]
-        ][:10]  # report first 10 offenders
+            for r, c in bad_series[bad_series].index[:10]
+        ]
         raise ValueError(
             f"Matrix '{matrix_path.name}' contains non-float values: {bad_cells}"
         )
@@ -164,12 +171,20 @@ def validate_matrix_csv(matrix_path: Path) -> pd.DataFrame:
 # Database insertion
 # ---------------------------------------------------------------------------
 
-async def ingest_study(study_dir: Path, manifest: StudyManifest, session: AsyncSession) -> dict:
+async def ingest_study(
+    study_dir: Path,
+    manifest: StudyManifest,
+    session: AsyncSession,
+    validated_matrices: dict[str, pd.DataFrame],
+) -> dict:
     """
     Insert a single study (and all its datasets) into the database.
 
     The entire operation runs inside one transaction; any failure triggers an
     explicit rollback to prevent partial state.
+
+    ``validated_matrices`` maps dataset matrix filename → pre-validated DataFrame
+    from the preflight step, so we do not re-read or re-parse the CSVs.
 
     Returns a summary dict with counts of inserted rows.
     """
@@ -228,10 +243,11 @@ async def ingest_study(study_dir: Path, manifest: StudyManifest, session: AsyncS
         # Process each dataset
         # ------------------------------------------------------------------
         for ds_manifest in manifest.datasets:
+            matrix_df = validated_matrices[ds_manifest.matrix_file]
             ds_summary = await _ingest_dataset(
-                study_dir=study_dir,
                 study_id=study_row.id,
                 ds_manifest=ds_manifest,
+                matrix_df=matrix_df,
                 session=session,
                 file_id_by_name=file_id_by_name,
             )
@@ -252,9 +268,9 @@ async def ingest_study(study_dir: Path, manifest: StudyManifest, session: AsyncS
 
 
 async def _ingest_dataset(
-    study_dir: Path,
     study_id: int,
     ds_manifest,
+    matrix_df: pd.DataFrame,
     session: AsyncSession,
     file_id_by_name: dict[str, int],
 ) -> dict:
@@ -273,17 +289,29 @@ async def _ingest_dataset(
     await session.flush()
     logger.info("Dataset inserted with id=%s", dataset_row.id)
 
-    # Update the file record to link it to this dataset
+    # Link matrix file to this dataset via ORM update
     matrix_file_id = file_id_by_name.get(ds_manifest.matrix_file)
-    if matrix_file_id is not None:
-        await session.execute(
-            text("UPDATE files SET dataset_id = :did WHERE id = :fid"),
-            {"did": dataset_row.id, "fid": matrix_file_id},
+    if matrix_file_id is None:
+        raise RuntimeError(
+            f"Matrix file '{ds_manifest.matrix_file}' for dataset '{ds_manifest.name}' "
+            "was not assigned a file id. This indicates an internal inconsistency "
+            "between manifest validation and file ingestion."
         )
+    matrix_file = await session.get(models.File, matrix_file_id)
+    if matrix_file is None:
+        raise RuntimeError(
+            f"Matrix file id {matrix_file_id!r} for dataset '{ds_manifest.name}' "
+            "does not exist in the database."
+        )
+    matrix_file.dataset_id = dataset_row.id
 
-    # Validate matrix CSV
-    matrix_path = study_dir / ds_manifest.matrix_file
-    matrix_df = validate_matrix_csv(matrix_path)
+    # Link optional sample metadata file to this dataset
+    if ds_manifest.sample_metadata_file:
+        meta_file_id = file_id_by_name.get(ds_manifest.sample_metadata_file)
+        if meta_file_id is not None:
+            meta_file = await session.get(models.File, meta_file_id)
+            if meta_file is not None:
+                meta_file.dataset_id = dataset_row.id
 
     sample_names: list[str] = list(matrix_df.columns)
     feature_names: list[str] = list(matrix_df.index)
@@ -327,35 +355,46 @@ async def _ingest_dataset(
     logger.info("Inserted %d feature(s) for dataset '%s'.", len(feature_rows), ds_manifest.name)
 
     # ------------------------------------------------------------------
-    # Insert Measurements (bulk, skip NaN)
+    # Insert Measurements (streaming bulk, skip NaN)
     # ------------------------------------------------------------------
-    # Use pandas stack() for a vectorized, memory-efficient extraction of
-    # all non-NaN (feature, sample, value) triples.
-    stacked = matrix_df.stack(future_stack=True)  # MultiIndex: (feature, sample)
-    stacked = stacked.dropna()
+    # Extract all non-NaN cells via vectorized pandas stack, then insert in
+    # bounded chunks so peak memory stays proportional to _CHUNK, not to the
+    # full matrix size.
+    _CHUNK = 5000
+    stacked = matrix_df.stack(future_stack=True).dropna()
+    n_measurements = 0
+    chunk: list[models.Measurement] = []
 
-    measurement_objects: list[models.Measurement] = []
     for (feat_name, sample_name), val in stacked.items():
         feat_id = feature_id_map.get(feat_name)
         s_id = sample_id_map.get(sample_name)
         if feat_id is None or s_id is None:
-            continue
-        measurement_objects.append(
+            # This should never happen since features/samples were built from
+            # the same DataFrame; raising here prevents silent data loss.
+            raise RuntimeError(
+                f"Invariant violation: no database id for "
+                f"feature='{feat_name}', sample='{sample_name}' in dataset "
+                f"'{ds_manifest.name}'. This indicates a mismatch between the "
+                "measurement matrix and the registered features/samples."
+            )
+        chunk.append(
             models.Measurement(
                 sample_id=s_id,
                 feature_id=feat_id,
                 value=float(val),
             )
         )
+        if len(chunk) >= _CHUNK:
+            session.add_all(chunk)
+            await session.flush()
+            n_measurements += len(chunk)
+            chunk = []
 
-    # Bulk insert in chunks to avoid very large single flushes
-    _CHUNK = 5000
-    for i in range(0, len(measurement_objects), _CHUNK):
-        chunk = measurement_objects[i : i + _CHUNK]
+    if chunk:
         session.add_all(chunk)
         await session.flush()
+        n_measurements += len(chunk)
 
-    n_measurements = len(measurement_objects)
     logger.info(
         "Inserted %d measurement(s) for dataset '%s'.",
         n_measurements,
@@ -397,7 +436,7 @@ async def main(study_dir_str: str) -> None:
     # Step 1: Validate manifest
     try:
         manifest = validate_manifest(study_dir)
-    except (FileNotFoundError, ValidationError) as exc:
+    except (FileNotFoundError, ValueError, ValidationError) as exc:
         logger.critical("Pre-ingestion manifest validation failed: %s", exc)
         sys.exit(1)
 
@@ -408,11 +447,14 @@ async def main(study_dir_str: str) -> None:
         logger.critical("Physical file assertion failed: %s", exc)
         sys.exit(1)
 
-    # Step 3: Validate all matrix CSVs up-front (fail fast before any DB write)
+    # Step 3: Validate all matrix CSVs up-front (fail fast before any DB write).
+    # Store the validated DataFrames so ingest_study can reuse them without
+    # re-reading or re-parsing the same files.
+    validated_matrices: dict[str, pd.DataFrame] = {}
     for ds in manifest.datasets:
         matrix_path = study_dir / ds.matrix_file
         try:
-            validate_matrix_csv(matrix_path)
+            validated_matrices[ds.matrix_file] = validate_matrix_csv(matrix_path)
         except (ValueError, Exception) as exc:
             logger.critical("Matrix validation failed for '%s': %s", ds.matrix_file, exc)
             sys.exit(1)
@@ -429,7 +471,7 @@ async def main(study_dir_str: str) -> None:
 
     try:
         async with maker() as session:
-            summary = await ingest_study(study_dir, manifest, session)
+            summary = await ingest_study(study_dir, manifest, session, validated_matrices)
     except Exception as exc:
         logger.critical("Ingestion aborted due to database error: %s", exc)
         await engine.dispose()

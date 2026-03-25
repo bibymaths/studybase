@@ -22,6 +22,9 @@ class Study(StudyBase):
     id: int
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
+    publication: Optional[dict] = None
+    ontology: Optional[dict] = None
+    accessions: Optional[dict] = None
     model_config = {"from_attributes": True}
 
 
@@ -34,6 +37,7 @@ class DatasetBase(BaseModel):
 class Dataset(DatasetBase):
     id: int
     study_id: Optional[int] = None
+    time_unit: Optional[str] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
 

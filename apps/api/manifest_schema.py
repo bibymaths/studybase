@@ -148,7 +148,7 @@ class RepositoryAccessions(BaseModel):
     pride: Optional[Annotated[str, Field(pattern=r"^PXD\d+$")]] = Field(
         None, description="PRIDE archive accession, e.g. PXD000001"
     )
-    proteomexchange: Optional[Annotated[str, Field(pattern=r"^PXD\d+$")]] = Field(
+    proteome_exchange: Optional[Annotated[str, Field(pattern=r"^PXD\d+$")]] = Field(
         None, description="ProteomeXchange accession, e.g. PXD000001"
     )
 
@@ -205,7 +205,7 @@ class StudyManifest(BaseModel):
                 )
 
         if "ptm" in modalities:
-            has_pride_or_px = acc is not None and (acc.pride or acc.proteomexchange)
+            has_pride_or_px = acc is not None and (acc.pride or acc.proteome_exchange)
             if not has_pride_or_px:
                 raise ValueError(
                     "Studies with ptm datasets must provide a PRIDE or "
