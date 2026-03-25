@@ -227,7 +227,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_datasets_unique_previous_version
 -- -------------------------------------------------------------------------
 CREATE INDEX IF NOT EXISTS idx_studies_fts ON studies USING GIN (search_vector);
 
--- GIN index on the ontology JSONB column for fast containment / key queries.
+-- GIN index on the ontology JSONB column for fast JSONB containment (@>) queries.
 CREATE INDEX IF NOT EXISTS idx_studies_ontology ON studies USING GIN (ontology);
 
 -- Trigger function: keep search_vector current whenever name or description change.

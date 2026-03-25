@@ -14,7 +14,7 @@ from typing import Optional, List, Dict, Any
 from pathlib import Path
 from fastapi.responses import FileResponse
 from fastapi import FastAPI, Depends, HTTPException, Query, Request
-from sqlalchemy import select, and_, asc, or_, func
+from sqlalchemy import select, and_, asc, or_, func, String
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -540,8 +540,8 @@ async def search_studies(
     """Semantic search over studies.
 
     **Full-text search** (``q``) uses a pre-computed ``tsvector`` (PostgreSQL)
-    for highly efficient ranking and phrase matching, falling back to an
-    ILIKE scan on other engines (e.g., SQLite used in tests).
+    for efficient full-text matching over study name and description, falling
+    back to an ILIKE scan on other engines (e.g., SQLite used in tests).
 
     **Ontology filters** — any extra query parameter that is *not* one of
     ``q``, ``limit``, or ``cursor`` is treated as an exact-match filter on a
@@ -598,12 +598,21 @@ async def search_studies(
     # JSONB ontology exact-match filters.
     for key, value in ontology_filters.items():
         if is_postgres:
-            # ->> extracts the value as text; avoids JSON type coercion issues.
-            stmt = stmt.where(models.Study.ontology[key].astext == value)
+            # Use JSONB containment (@>) so the GIN index on ontology is used.
+            # This matches string values directly; numeric values stored as JSON
+            # numbers are also matched because @> uses JSON equality semantics.
+            stmt = stmt.where(models.Study.ontology.op("@>")(
+                func.cast({key: value}, models.Study.ontology.type)
+            ))
         else:
-            # SQLite: json_extract returns unquoted string values.
+            # SQLite: json_extract may return numeric types for numeric JSON values.
+            # Cast the extracted value to text so that string query params always match,
+            # mirroring PostgreSQL's ->> text extraction semantics.
             stmt = stmt.where(
-                func.json_extract(models.Study.ontology, f"$.{key}") == value
+                func.cast(
+                    func.json_extract(models.Study.ontology, f"$.{key}"),
+                    String,
+                ) == value
             )
 
     # Cursor-based pagination.
@@ -616,8 +625,10 @@ async def search_studies(
 
     next_cursor = None
     if len(items) > limit:
-        next_cursor = items[-1].id
-        items = items[:-1]
+        # We fetched one extra item to detect that there is a next page.
+        # Set the cursor to the last *returned* item and drop only the extra one.
+        next_cursor = items[limit - 1].id
+        items = items[:limit]
 
     return {
         "data": [schemas.StudySummary.model_validate(item) for item in items],

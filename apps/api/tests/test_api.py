@@ -856,7 +856,7 @@ async def test_get_search_summary_fields(client: AsyncClient, db_session: AsyncS
     study = models.Study(
         name="Summary Fields Study",
         description="Desc for summary",
-        ontology={"ncbi_taxon_id": "9606"},
+        ontology={"ncbi_taxon_id": 9606},
         accessions={"geo": "GSE12345"},
         created_at=datetime.utcnow(),
         updated_at=datetime.utcnow(),
@@ -872,7 +872,7 @@ async def test_get_search_summary_fields(client: AsyncClient, db_session: AsyncS
     assert "id" in item
     assert "name" in item
     assert item["description"] == "Desc for summary"
-    assert item["ontology"] == {"ncbi_taxon_id": "9606"}
+    assert item["ontology"] == {"ncbi_taxon_id": 9606}
     assert item["accessions"] == {"geo": "GSE12345"}
     assert "created_at" in item
     # Heavy / internal fields must NOT appear
@@ -936,14 +936,14 @@ async def test_get_search_ontology_filter(client: AsyncClient, db_session: Async
     study_human = models.Study(
         name="Human PBMC Study",
         description="Single-cell RNA-seq",
-        ontology={"ncbi_taxon_id": "9606", "tissue": "PBMC"},
+        ontology={"ncbi_taxon_id": 9606, "tissue": "PBMC"},
         created_at=datetime.utcnow(),
         updated_at=datetime.utcnow(),
     )
     study_mouse = models.Study(
         name="Mouse Brain Study",
         description="Mouse bulk RNA-seq",
-        ontology={"ncbi_taxon_id": "10090", "tissue": "brain"},
+        ontology={"ncbi_taxon_id": 10090, "tissue": "brain"},
         created_at=datetime.utcnow(),
         updated_at=datetime.utcnow(),
     )
@@ -965,14 +965,14 @@ async def test_get_search_combined_fts_and_ontology(client: AsyncClient, db_sess
     study_a = models.Study(
         name="Diabetes Time Series A",
         description="Longitudinal glucose measurements",
-        ontology={"ncbi_taxon_id": "9606", "modality": "time_series"},
+        ontology={"ncbi_taxon_id": 9606, "modality": "time_series"},
         created_at=datetime.utcnow(),
         updated_at=datetime.utcnow(),
     )
     study_b = models.Study(
         name="Diabetes Proteomics B",
         description="Diabetes shotgun proteomics",
-        ontology={"ncbi_taxon_id": "9606", "modality": "proteomics"},
+        ontology={"ncbi_taxon_id": 9606, "modality": "proteomics"},
         created_at=datetime.utcnow(),
         updated_at=datetime.utcnow(),
     )
@@ -1040,9 +1040,13 @@ async def test_get_search_cursor_pagination(client: AsyncClient, db_session: Asy
     resp2 = await client.get(f"/search?q=paginated+search+study&limit=3&cursor={body1['next_cursor']}")
     assert resp2.status_code == 200
     body2 = resp2.json()
-    # Should get the remaining 2 studies (or whatever is left)
-    assert len(body2["data"]) >= 1
+    # Should get exactly the remaining studies
+    remaining = len(studies) - len(body1["data"])
+    assert len(body2["data"]) == remaining
     # No ID overlap between pages
     ids1 = {s["id"] for s in body1["data"]}
     ids2 = {s["id"] for s in body2["data"]}
     assert ids1.isdisjoint(ids2)
+    # Union of IDs across pages should equal all created studies
+    all_ids = ids1 | ids2
+    assert len(all_ids) == len(studies)
