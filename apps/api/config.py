@@ -18,6 +18,9 @@ class Settings(BaseSettings):
     )
     # Local path for storing files when S3 is not configured
     storage_dir: str = "./storage"
+    # Secret token required for all /admin/* endpoints.  Set via ADMIN_API_KEY
+    # environment variable.  When not set, admin endpoints always return 403.
+    admin_api_key: str | None = None
     # S3/MinIO configuration (optional)
     s3_endpoint_url: str | None = None
     s3_access_key_id: str | None = None

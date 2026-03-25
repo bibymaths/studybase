@@ -14,6 +14,7 @@ from typing import Optional, List, Dict, Any, Tuple
 from pathlib import Path
 from fastapi.responses import FileResponse
 from fastapi import FastAPI, Depends, HTTPException, Query, Request
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy import select, and_, asc, or_, func, String
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -978,6 +979,133 @@ async def get_feature_trajectory(
         total_datasets=len(dataset_ids),
         results=results,
     )
+
+
+# ---------------------------------------------------------------------------
+# Curator Dashboard endpoints
+# ---------------------------------------------------------------------------
+
+# Ontology keys that are expected to be filled in for a "complete" study.
+# The completeness score is the fraction of these keys that are present and
+# non-null in the study's ``ontology`` JSONB column.
+_ONTOLOGY_EXPECTED_KEYS: frozenset = frozenset(
+    {"ncbi_taxon_id", "disease", "tissue", "cell_type"}
+)
+
+
+def _ontology_completeness(ontology: Optional[dict]) -> float:
+    """Return a completeness score in [0.0, 1.0] for the given ontology dict."""
+    if not ontology:
+        return 0.0
+    present = sum(
+        1 for k in _ONTOLOGY_EXPECTED_KEYS if k in ontology and ontology[k] is not None
+    )
+    return round(present / len(_ONTOLOGY_EXPECTED_KEYS), 2)
+
+
+_http_bearer = HTTPBearer(auto_error=False)
+
+
+async def require_admin_key(
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(_http_bearer),
+) -> None:
+    """Require a valid Bearer token for admin endpoints.
+
+    The expected token is read from the ``ADMIN_API_KEY`` environment variable
+    (see ``config.Settings``).  When the variable is not set the endpoint
+    always returns **403** so that admin routes are never accidentally exposed
+    on unconfigured deployments.
+    """
+    from config import get_settings
+    settings = get_settings()
+    if not settings.admin_api_key:
+        raise HTTPException(
+            status_code=403,
+            detail="Admin API key is not configured on this server.",
+        )
+    if credentials is None or credentials.credentials != settings.admin_api_key:
+        raise HTTPException(status_code=403, detail="Invalid or missing admin API key.")
+
+
+@app.get("/admin/curation", response_model=Dict[str, Any])
+async def get_curation_dashboard(
+    _: None = Depends(require_admin_key),
+    session: AsyncSession = Depends(get_session),
+):
+    """Return all ingested studies with per-dataset QA/QC status and ontology
+    completeness scores for the curator dashboard.
+
+    Each row includes the study's active (non-archived, non-deleted) datasets
+    and a computed ``ontology_completeness`` score that reflects how many of the
+    expected ontology keys (``ncbi_taxon_id``, ``disease``, ``tissue``,
+    ``cell_type``) are present and non-null.
+    """
+    stmt = (
+        select(models.Study)
+        .where(models.Study.is_deleted.is_(False))
+        .order_by(asc(models.Study.id))
+        .options(selectinload(models.Study.datasets))
+    )
+    result = await session.execute(stmt)
+    studies = result.scalars().all()
+
+    rows = []
+    for study in studies:
+        active_datasets = [
+            d for d in study.datasets if not d.is_deleted and not d.is_archived
+        ]
+        rows.append(
+            schemas.StudyCurationRow(
+                id=study.id,
+                name=study.name,
+                description=study.description,
+                ontology=study.ontology,
+                accessions=study.accessions,
+                created_at=study.created_at,
+                datasets=[
+                    schemas.DatasetCurationInfo.model_validate(d)
+                    for d in active_datasets
+                ],
+                ontology_completeness=_ontology_completeness(study.ontology),
+            ).model_dump()
+        )
+
+    return {"data": rows}
+
+
+@app.patch("/admin/studies/{study_id}/ontology", response_model=Dict[str, Any])
+async def update_study_ontology(
+    study_id: int,
+    body: schemas.OntologyUpdateRequest,
+    _: None = Depends(require_admin_key),
+    session: AsyncSession = Depends(get_session),
+):
+    """Replace the ontology JSONB for a study and return the updated record.
+
+    This endpoint is used by the curator dashboard to correct ontology tags
+    (e.g., updating a MONDO disease code or adding a missing tissue term).
+    The entire ``ontology`` object is replaced; partial updates are not
+    supported to keep the semantics simple and auditable.
+    """
+    stmt = select(models.Study).where(
+        models.Study.id == study_id,
+        models.Study.is_deleted.is_(False),
+    )
+    result = await session.execute(stmt)
+    study = result.scalar_one_or_none()
+    if study is None:
+        raise HTTPException(status_code=404, detail="Study not found")
+
+    study.ontology = body.ontology
+    study.updated_at = datetime.utcnow()
+    await session.commit()
+    await session.refresh(study)
+
+    return schemas.OntologyUpdateResponse(
+        id=study.id,
+        ontology=study.ontology,
+        ontology_completeness=_ontology_completeness(study.ontology),
+    ).model_dump()
 
 
 # ---------------------------------------------------------------------------
