@@ -17,10 +17,10 @@
 
 ## 1. The Morning Spin-Up
 
-### 1.1 Start the Backend & Database
+### 1.1 Start the Full Stack
 
 From the **repository root**, run the managed start-up script.  
-This builds Docker images if necessary, then starts the PostgreSQL database and the FastAPI backend in detached mode.
+This builds Docker images if necessary, then starts **all four services** in detached mode: the PostgreSQL database (`db`), the MinIO object store (`minio`), the FastAPI backend (`api`), and the Next.js web frontend (`web`).
 
 ```bash
 ./docker_up.sh
@@ -31,24 +31,28 @@ You should see output similar to:
 ```
 [INFO]  Building images and starting the stack …
 [INFO]  Stack is up. Running containers:
-NAME        IMAGE        STATUS
-db          postgres:16  Up 5 seconds
-api         platform-api Up 3 seconds
+NAME        IMAGE          STATUS
+db          postgres:14    Up 5 seconds
+minio       minio/minio    Up 4 seconds
+api         platform-api   Up 3 seconds
+web         platform-web   Up 2 seconds
 ```
 
-### 1.2 Start the Next.js Frontend
+Ports claimed by the stack:
 
-Open a **second terminal** and start the development server with hot-reloading:
+| Service | Host port |
+| --- | --- |
+| PostgreSQL (`db`) | 5432 |
+| MinIO API (`minio`) | 9000 |
+| MinIO Console (`minio`) | 9001 |
+| FastAPI (`api`) | 8000 |
+| Next.js (`web`) | 3000 |
 
-```bash
-cd apps/web && npm run dev
-```
+> **Note for developers (hot-reloading):** `./docker_up.sh` starts the Next.js frontend in a container on port 3000. If you want local hot-reloading instead, stop the containerised web service first (`docker compose -f infra/docker-compose.yml stop web`), then run `cd apps/web && npm run dev` in a separate terminal. For routine curation the containerised web at `http://localhost:3000` is sufficient.
 
-The server will be available at `http://localhost:3000`.
+### 1.2 Pre-Work Health Checks
 
-### 1.3 Pre-Work Health Checks
-
-Before doing anything else, confirm both services are responding correctly.
+Before doing anything else, confirm all services are responding correctly.
 
 **Backend health check:**
 
@@ -65,13 +69,9 @@ Expected response:
 }
 ```
 
-**Verify the Next.js proxy is working** (the frontend proxies `/api/*` to the FastAPI backend):
+**Verify the Next.js frontend is running:**
 
-```bash
-curl -s http://localhost:3000/api/health | python -m json.tool
-```
-
-This should return the same `{ "status": "ok" }` payload. If it returns a `502` or connection error, check that `./docker_up.sh` completed successfully and that the API container is healthy before proceeding.
+Open `http://localhost:3000` in your browser. You should see the web application load without errors. If the page fails to load, check that `./docker_up.sh` completed successfully and that the API health check above returns `{ "status": "ok" }` before proceeding.
 
 ---
 
@@ -81,20 +81,27 @@ This is the exact four-step workflow for ingesting a new study.
 
 ### Step 1 — Create the Staging Folder
 
-Create a dedicated directory inside the platform's storage directory (`STORAGE_DIR`, defaults to `./storage`).  
-Use a clear, slug-friendly name that matches the study's primary accession.
+When the stack is running, the API container uses a Docker volume mounted at `/data/storage` inside the container. To keep file paths consistent between ingestion and the API (so download links work correctly), **all staging and ingestion must happen from inside the API container**.
+
+Open a shell in the API container:
 
 ```bash
-mkdir -p storage/GSE123456
+./docker_interactive.sh api
+```
+
+Inside the container, create a dedicated directory under `/data/storage` using a clear, slug-friendly name that matches the study's primary accession:
+
+```bash
+mkdir -p /data/storage/GSE123456
 ```
 
 ### Step 2 — Draft `study_manifest.json`
 
-Create `storage/GSE123456/study_manifest.json`.  
+Inside the container shell, create `/data/storage/GSE123456/study_manifest.json` (use `nano` or `vi`, which are available in the container).  
 The manifest **must** conform to the strict Pydantic v2 `StudyManifest` schema. Pay close attention to the following rules:
 
 | Field | Rule |
-|---|---|
+| --- | --- |
 | `accessions.geo` | Must match `^GSE\d+$` — e.g. `"GSE123456"` |
 | `accessions.sra` | Must match `^SRP\d+$` — e.g. `"SRP123456"` |
 | `accessions.pride` | Must match `^PXD\d+$` — e.g. `"PXD000001"` |
@@ -146,14 +153,13 @@ Example minimal manifest:
 }
 ```
 
-You can do a quick local dry-run to confirm the manifest validates before ingestion:
+You can do a quick dry-run **inside the container** to confirm the manifest validates before ingestion:
 
 ```bash
 python -c "
 import json, sys
-sys.path.insert(0, 'apps/api')
 from manifest_schema import StudyManifest
-data = json.load(open('storage/GSE123456/study_manifest.json'))
+data = json.load(open('/data/storage/GSE123456/study_manifest.json'))
 StudyManifest(**data)
 print('Manifest is valid ✓')
 "
@@ -161,40 +167,49 @@ print('Manifest is valid ✓')
 
 ### Step 3 — Place the Raw Data Files
 
-Copy or move the raw PDFs and matrix CSVs into the same staging folder:
+From a **host** terminal, copy the raw PDFs and matrix CSVs into the container's storage volume using `docker cp`:
 
 ```bash
-cp ~/Downloads/counts_matrix.csv      storage/GSE123456/
-cp ~/Downloads/sample_metadata.csv    storage/GSE123456/
-cp ~/Downloads/manuscript.pdf         storage/GSE123456/
+# Get the API container name
+API_CONTAINER=$(docker compose -f infra/docker-compose.yml ps -q api)
+
+docker cp ~/Downloads/counts_matrix.csv    ${API_CONTAINER}:/data/storage/GSE123456/
+docker cp ~/Downloads/sample_metadata.csv  ${API_CONTAINER}:/data/storage/GSE123456/
+docker cp ~/Downloads/manuscript.pdf       ${API_CONTAINER}:/data/storage/GSE123456/
 ```
 
-Every filename listed in `file_resources` inside the manifest **must** exist as a physical file in the study directory, or the ingestion script will reject the payload before touching the database.
+Every filename listed in `file_resources` inside the manifest **must** exist as a physical file under `/data/storage/GSE123456/` inside the container, or the ingestion script will reject the payload before touching the database.
 
 ### Step 4 — Execute the Ingestion Script
 
-Run the ingestion script with the `DATABASE_URL` pointing at the running Docker container:
+Run the ingestion script **inside the API container** (where the database connection and storage volume are already configured). If you exited the container shell earlier, re-enter it first:
 
 ```bash
-DATABASE_URL="postgresql+asyncpg://postgres:postgres@localhost:5432/bioinfo" \
-  python apps/api/scripts/ingest_study.py storage/GSE123456
+./docker_interactive.sh api
+```
+
+Then, inside the container:
+
+```bash
+python /app/scripts/ingest_study.py /data/storage/GSE123456
 ```
 
 ### Reading the Logger Output
 
-The script emits structured log lines to stdout. Here is how to interpret them:
+The script emits timestamped log lines to stdout. Here is how to interpret them:
 
 | Log line (example) | Meaning |
-|---|---|
-| `[INFO] ingest_study: Manifest validated ✓` | Pydantic schema passed |
-| `[INFO] ingest_study: All file_resources present ✓` | Physical files confirmed |
-| `[INFO] ingest_study: Matrix validated — 48 features × 12 samples` | CSV structure is valid |
-| `[INFO] ingest_study: Transaction committed. study_id=42` | Data is in the database |
-| `[INFO] ingest_study: QC pipeline complete — status=ok` | QC passed |
-| `[ERROR] ingest_study: ValidationError …` | Pydantic rejected the manifest (see Section 4.1) |
-| `[ERROR] ingest_study: Database error — rolling back` | DB write failed; transaction was rolled back |
+| --- | --- |
+| `2024-03-10T12:34:56 [INFO] ingest_study: Manifest valid: study='…', 1 dataset(s)` | Pydantic schema passed |
+| `2024-03-10T12:34:56 [INFO] ingest_study: All 3 declared file(s) verified on disk.` | Physical files confirmed |
+| `2024-03-10T12:34:57 [INFO] ingest_study: Matrix OK: 48 features × 12 samples, 0 NaN values will be skipped.` | CSV structure is valid |
+| `2024-03-10T12:34:57 [INFO] ingest_study: Transaction committed successfully.` | Data is in the database |
+| `2024-03-10T12:34:57 [INFO] ingest_study: QA validation pipeline completed for all datasets.` | QC step finished without errors |
+| `2024-03-10T12:34:57 [WARNING] ingest_study: QA validation pipeline completed with one or more errors; see warnings above.` | QC warnings raised; ingested data is preserved, but review the warnings |
+| `2024-03-10T12:34:56 [CRITICAL] ingest_study: Manifest validation failed: …` | Pydantic rejected the manifest (see Section 4.1) |
+| `2024-03-10T12:34:57 [CRITICAL] ingest_study: Ingestion aborted due to database error: …` | DB write failed; transaction was rolled back |
 
-A clean ingestion ends with exit code `0`. Any non-zero exit code means nothing was written to the database.
+A clean ingestion ends with exit code `0`. Exit code `1` means a validation or I/O error (nothing written); exit code `2` means a database error (transaction rolled back). QA warnings alone do **not** cause a non-zero exit code — the ingested data is preserved and the QC status can be reviewed via the Curator Dashboard.
 
 ---
 
@@ -208,11 +223,11 @@ After a successful ingestion, open `http://localhost:3000` and walk through thes
 2. Confirm the newly ingested study appears at or near the top of the list.
 3. Verify the study name, accession, and organism fields are populated correctly.
 
-### 3.2 Verify the WebGL Matrix Heatmap
+### 3.2 Verify the Matrix Heatmap (Canvas-Based, Non-WebGL)
 
 1. Click the new study to open the dataset detail page.
 2. Select the **Heatmap** tab (if not already active).
-3. The `HeatmapCanvas` component uses virtual scrolling and loads the matrix in **500-feature paginated chunks** via the `/matrix-proxy` API. Confirm:
+3. The `HeatmapCanvas` component renders the matrix on a single `<canvas>` element with virtual scrolling (not WebGL) and loads data in **500-feature paginated chunks** via the `/matrix-proxy` API. Confirm:
    - The first chunk renders without crashing the browser tab.
    - Scrolling down triggers additional chunk fetches (observe network requests in DevTools).
    - The canvas does not flicker or go blank.
@@ -246,11 +261,11 @@ After a successful ingestion, open `http://localhost:3000` and walk through thes
 Common mistakes:
 
 | Error message | Fix |
-|---|---|
+| --- | --- |
 | `geo: String should match pattern '^GSE\d+$'` | Remove spaces or non-numeric suffix from the GEO accession |
 | `time_unit is required when modality is 'time_series'` | Add `"time_unit": "hours"` to the dataset block |
 | `matrix_file 'counts.csv' is not listed in file_resources` | Add `{ "filename": "counts.csv", "file_type": "text/csv" }` to `file_resources` |
-| `FileNotFoundError: counts.csv` | Copy the missing file into the study directory |
+| `FileNotFoundError: counts.csv` | Copy the missing file into `/data/storage/GSE123456/` inside the container |
 
 ### 4.2 Database Inspection
 
@@ -289,8 +304,10 @@ LIMIT 20;
 **Tail the live API logs** to catch `500 Internal Server Error` tracebacks:
 
 ```bash
-docker logs -f $(docker compose -f infra/docker-compose.yml ps -q api)
+./docker_logs.sh api
 ```
+
+Use `./docker_logs.sh db` for PostgreSQL logs or `./docker_logs.sh web` for Next.js logs. Press `Ctrl-C` to stop following.
 
 **Open an interactive shell inside the API container** (e.g. to inspect the file system or run a one-off Python snippet):
 
