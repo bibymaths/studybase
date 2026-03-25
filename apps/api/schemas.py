@@ -8,7 +8,7 @@ without breaking clients.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel
 
@@ -129,3 +129,44 @@ class Measurement(BaseModel):
     is_deleted: bool = False
 
     model_config = {"from_attributes": True}
+
+
+class MatrixSample(BaseModel):
+    id: int
+    name: str
+    timepoint_id: Optional[int] = None
+
+    model_config = {"from_attributes": True}
+
+
+class MatrixFeature(BaseModel):
+    id: int
+    name: str
+    feature_type: str
+
+    model_config = {"from_attributes": True}
+
+
+class MatrixTimepoint(BaseModel):
+    id: int
+    label: str
+
+    model_config = {"from_attributes": True}
+
+
+class MatrixPagination(BaseModel):
+    limit: int
+    offset: int
+    total_features: int
+    next_offset: Optional[int] = None
+
+
+class MatrixResponse(BaseModel):
+    dataset_id: int
+    timepoints: List[MatrixTimepoint]
+    features: List[MatrixFeature]
+    samples: List[MatrixSample]
+    # Flat 1D array in feature-major (row-major) order: features[i] × samples[j].
+    # Length == len(features) * len(samples). None where no measurement exists.
+    measurements: List[Optional[float]]
+    pagination: MatrixPagination

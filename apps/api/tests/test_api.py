@@ -150,7 +150,12 @@ async def test_dataset_matrix_empty(client: AsyncClient):
     resp = await client.get("/datasets/99999/matrix")
     assert resp.status_code == 200
     body = resp.json()
-    assert body["summary"]["n_samples"] == 0
+    assert body["timepoints"] == []
+    assert body["features"] == []
+    assert body["samples"] == []
+    assert body["measurements"] == []
+    assert body["pagination"]["total_features"] == 0
+    assert body["pagination"]["next_offset"] is None
 
 
 @pytest.mark.asyncio
@@ -265,11 +270,280 @@ async def test_dataset_matrix_with_data(client: AsyncClient, db_session: AsyncSe
     resp = await client.get(f"/datasets/{dataset.id}/matrix")
     assert resp.status_code == 200
     body = resp.json()
-    assert body["summary"]["n_samples"] == 1
-    assert body["summary"]["n_features"] == 1
-    assert body["summary"]["n_measurements"] == 1
-    assert body["rows"][0]["feature_name"] == "Gene1"
-    assert body["rows"][0]["values"][0] == pytest.approx(42.5)
+    assert len(body["features"]) == 1
+    assert body["features"][0]["name"] == "Gene1"
+    assert len(body["samples"]) == 1
+    assert body["samples"][0]["name"] == "S1"
+    # flat 1D array: 1 feature × 1 sample
+    assert len(body["measurements"]) == 1
+    assert body["measurements"][0] == pytest.approx(42.5)
+    assert body["pagination"]["total_features"] == 1
+    assert body["pagination"]["next_offset"] is None
+
+
+@pytest.mark.asyncio
+async def test_dataset_matrix_pagination(client: AsyncClient, db_session: AsyncSession):
+    """offset/limit paginates over the feature axis."""
+    from datetime import datetime
+
+    study = models.Study(name="Matrix Pag Study", created_at=datetime.utcnow(), updated_at=datetime.utcnow())
+    db_session.add(study)
+    await db_session.flush()
+
+    dataset = models.Dataset(
+        study_id=study.id, name="Matrix Pag Dataset", modality="rna_seq",
+        created_at=datetime.utcnow(), updated_at=datetime.utcnow(),
+    )
+    db_session.add(dataset)
+    await db_session.flush()
+
+    sample = models.Sample(
+        dataset_id=dataset.id, name="SPag1", sample_type="rna", meta={},
+        created_at=datetime.utcnow(), updated_at=datetime.utcnow(),
+    )
+    db_session.add(sample)
+    await db_session.flush()
+
+    features = []
+    for i in range(5):
+        f = models.Feature(dataset_id=dataset.id, name=f"FPag{i}", feature_type="gene")
+        db_session.add(f)
+        features.append(f)
+    await db_session.flush()
+
+    for f in features:
+        db_session.add(models.Measurement(
+            sample_id=sample.id, feature_id=f.id, value=float(f.id),
+            created_at=datetime.utcnow(),
+        ))
+    await db_session.commit()
+
+    # Page 1: limit=2, offset=0
+    resp = await client.get(f"/datasets/{dataset.id}/matrix?limit=2&offset=0")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert len(body["features"]) == 2
+    assert body["pagination"]["limit"] == 2
+    assert body["pagination"]["offset"] == 0
+    assert body["pagination"]["total_features"] == 5
+    assert body["pagination"]["next_offset"] == 2
+
+    # Page 2: limit=2, offset=2
+    resp2 = await client.get(f"/datasets/{dataset.id}/matrix?limit=2&offset=2")
+    assert resp2.status_code == 200
+    body2 = resp2.json()
+    assert len(body2["features"]) == 2
+    assert body2["pagination"]["next_offset"] == 4
+
+    # Page 3: limit=2, offset=4 – last page, one feature left
+    resp3 = await client.get(f"/datasets/{dataset.id}/matrix?limit=2&offset=4")
+    assert resp3.status_code == 200
+    body3 = resp3.json()
+    assert len(body3["features"]) == 1
+    assert body3["pagination"]["next_offset"] is None
+
+
+@pytest.mark.asyncio
+async def test_dataset_matrix_feature_ids_filter(client: AsyncClient, db_session: AsyncSession):
+    """feature_ids restricts the returned features and measurements."""
+    from datetime import datetime
+
+    study = models.Study(name="Matrix FID Study", created_at=datetime.utcnow(), updated_at=datetime.utcnow())
+    db_session.add(study)
+    await db_session.flush()
+
+    dataset = models.Dataset(
+        study_id=study.id, name="Matrix FID Dataset", modality="proteomics",
+        created_at=datetime.utcnow(), updated_at=datetime.utcnow(),
+    )
+    db_session.add(dataset)
+    await db_session.flush()
+
+    sample = models.Sample(
+        dataset_id=dataset.id, name="SFID1", sample_type="protein", meta={},
+        created_at=datetime.utcnow(), updated_at=datetime.utcnow(),
+    )
+    db_session.add(sample)
+    await db_session.flush()
+
+    fa = models.Feature(dataset_id=dataset.id, name="ProtA", feature_type="protein")
+    fb = models.Feature(dataset_id=dataset.id, name="ProtB", feature_type="protein")
+    db_session.add_all([fa, fb])
+    await db_session.flush()
+
+    db_session.add(models.Measurement(sample_id=sample.id, feature_id=fa.id, value=1.1, created_at=datetime.utcnow()))
+    db_session.add(models.Measurement(sample_id=sample.id, feature_id=fb.id, value=2.2, created_at=datetime.utcnow()))
+    await db_session.commit()
+
+    # Request only feature A
+    resp = await client.get(f"/datasets/{dataset.id}/matrix?feature_ids={fa.id}")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert len(body["features"]) == 1
+    assert body["features"][0]["name"] == "ProtA"
+    assert len(body["measurements"]) == 1
+    assert body["measurements"][0] == pytest.approx(1.1)
+    assert body["pagination"]["total_features"] == 1
+
+
+@pytest.mark.asyncio
+async def test_dataset_matrix_sparse_nulls(client: AsyncClient, db_session: AsyncSession):
+    """Missing measurements appear as null in the flat measurements array."""
+    from datetime import datetime
+
+    study = models.Study(name="Sparse Study", created_at=datetime.utcnow(), updated_at=datetime.utcnow())
+    db_session.add(study)
+    await db_session.flush()
+
+    dataset = models.Dataset(
+        study_id=study.id, name="Sparse Dataset", modality="rna_seq",
+        created_at=datetime.utcnow(), updated_at=datetime.utcnow(),
+    )
+    db_session.add(dataset)
+    await db_session.flush()
+
+    s1 = models.Sample(dataset_id=dataset.id, name="Sp1", sample_type="rna", meta={},
+                       created_at=datetime.utcnow(), updated_at=datetime.utcnow())
+    s2 = models.Sample(dataset_id=dataset.id, name="Sp2", sample_type="rna", meta={},
+                       created_at=datetime.utcnow(), updated_at=datetime.utcnow())
+    db_session.add_all([s1, s2])
+    await db_session.flush()
+
+    feat = models.Feature(dataset_id=dataset.id, name="GX", feature_type="gene")
+    db_session.add(feat)
+    await db_session.flush()
+
+    # Only measure for s1; s2 is missing → should be null
+    db_session.add(models.Measurement(
+        sample_id=s1.id, feature_id=feat.id, value=7.0, created_at=datetime.utcnow()
+    ))
+    await db_session.commit()
+
+    resp = await client.get(f"/datasets/{dataset.id}/matrix")
+    assert resp.status_code == 200
+    body = resp.json()
+    # 1 feature × 2 samples → 2 entries
+    assert len(body["measurements"]) == 2
+    # The two samples are ordered by id; s1 < s2
+    s1_idx = next(i for i, s in enumerate(body["samples"]) if s["name"] == "Sp1")
+    s2_idx = next(i for i, s in enumerate(body["samples"]) if s["name"] == "Sp2")
+    assert body["measurements"][s1_idx] == pytest.approx(7.0)
+    assert body["measurements"][s2_idx] is None
+
+
+@pytest.mark.asyncio
+async def test_dataset_matrix_2x2_indexing(client: AsyncClient, db_session: AsyncSession):
+    """2 features × 2 samples – validates measurements[i*n_samples+j] indexing contract."""
+    from datetime import datetime
+
+    study = models.Study(name="2x2 Study", created_at=datetime.utcnow(), updated_at=datetime.utcnow())
+    db_session.add(study)
+    await db_session.flush()
+
+    dataset = models.Dataset(
+        study_id=study.id, name="2x2 Dataset", modality="rna_seq",
+        created_at=datetime.utcnow(), updated_at=datetime.utcnow(),
+    )
+    db_session.add(dataset)
+    await db_session.flush()
+
+    sa = models.Sample(dataset_id=dataset.id, name="SA", sample_type="rna", meta={},
+                       created_at=datetime.utcnow(), updated_at=datetime.utcnow())
+    sb = models.Sample(dataset_id=dataset.id, name="SB", sample_type="rna", meta={},
+                       created_at=datetime.utcnow(), updated_at=datetime.utcnow())
+    db_session.add_all([sa, sb])
+    await db_session.flush()
+
+    fa = models.Feature(dataset_id=dataset.id, name="GA", feature_type="gene")
+    fb = models.Feature(dataset_id=dataset.id, name="GB", feature_type="gene")
+    db_session.add_all([fa, fb])
+    await db_session.flush()
+
+    # Full 2×2 grid with distinct values so we can verify exact placement.
+    # GA × SA = 1.0,  GA × SB = 2.0
+    # GB × SA = 3.0,  GB × SB = 4.0
+    db_session.add(models.Measurement(sample_id=sa.id, feature_id=fa.id, value=1.0, created_at=datetime.utcnow()))
+    db_session.add(models.Measurement(sample_id=sb.id, feature_id=fa.id, value=2.0, created_at=datetime.utcnow()))
+    db_session.add(models.Measurement(sample_id=sa.id, feature_id=fb.id, value=3.0, created_at=datetime.utcnow()))
+    db_session.add(models.Measurement(sample_id=sb.id, feature_id=fb.id, value=4.0, created_at=datetime.utcnow()))
+    await db_session.commit()
+
+    resp = await client.get(f"/datasets/{dataset.id}/matrix")
+    assert resp.status_code == 200
+    body = resp.json()
+
+    features = body["features"]
+    samples = body["samples"]
+    meas = body["measurements"]
+
+    assert len(features) == 2
+    assert len(samples) == 2
+    # 2 features × 2 samples → 4 entries in feature-major order
+    assert len(meas) == 4
+
+    fi = {f["name"]: i for i, f in enumerate(features)}
+    si = {s["name"]: i for i, s in enumerate(samples)}
+    n_samples = len(samples)
+
+    def get_measurement(feature_name: str, sample_name: str):
+        return meas[fi[feature_name] * n_samples + si[sample_name]]
+
+    assert get_measurement("GA", "SA") == pytest.approx(1.0)
+    assert get_measurement("GA", "SB") == pytest.approx(2.0)
+    assert get_measurement("GB", "SA") == pytest.approx(3.0)
+    assert get_measurement("GB", "SB") == pytest.approx(4.0)
+
+
+@pytest.mark.asyncio
+async def test_dataset_matrix_measurement_type_filters_features(
+    client: AsyncClient, db_session: AsyncSession
+):
+    """measurement_type filters feature count and feature slice, not just measurements."""
+    from datetime import datetime
+
+    study = models.Study(name="MT Filter Study", created_at=datetime.utcnow(), updated_at=datetime.utcnow())
+    db_session.add(study)
+    await db_session.flush()
+
+    dataset = models.Dataset(
+        study_id=study.id, name="MT Filter Dataset", modality="rna_seq",
+        created_at=datetime.utcnow(), updated_at=datetime.utcnow(),
+    )
+    db_session.add(dataset)
+    await db_session.flush()
+
+    sample = models.Sample(
+        dataset_id=dataset.id, name="SMT", sample_type="rna", meta={},
+        created_at=datetime.utcnow(), updated_at=datetime.utcnow(),
+    )
+    db_session.add(sample)
+    await db_session.flush()
+
+    # fa has only tpm measurements; fb has only count measurements
+    fa = models.Feature(dataset_id=dataset.id, name="GeneTPM", feature_type="gene")
+    fb = models.Feature(dataset_id=dataset.id, name="GeneCnt", feature_type="gene")
+    db_session.add_all([fa, fb])
+    await db_session.flush()
+
+    db_session.add(models.Measurement(
+        sample_id=sample.id, feature_id=fa.id, value=5.5,
+        measurement_type="rna_tpm", created_at=datetime.utcnow(),
+    ))
+    db_session.add(models.Measurement(
+        sample_id=sample.id, feature_id=fb.id, value=100.0,
+        measurement_type="rna_count", created_at=datetime.utcnow(),
+    ))
+    await db_session.commit()
+
+    # Filter by tpm – should return only fa, total_features=1
+    resp = await client.get(f"/datasets/{dataset.id}/matrix?measurement_type=rna_tpm")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["pagination"]["total_features"] == 1
+    assert len(body["features"]) == 1
+    assert body["features"][0]["name"] == "GeneTPM"
+    assert len(body["measurements"]) == 1
+    assert body["measurements"][0] == pytest.approx(5.5)
 
 
 # ---------------------------------------------------------------------------

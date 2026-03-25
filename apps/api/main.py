@@ -17,7 +17,7 @@ from sqlalchemy import select, and_, asc
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
-from collections import defaultdict, deque
+from collections import deque
 
 import models
 import schemas
@@ -319,14 +319,35 @@ async def list_measurements(
         "next_cursor": next_cursor,
     }
 
-@app.get("/datasets/{dataset_id}/matrix", response_model=Dict[str, Any])
+@app.get("/datasets/{dataset_id}/matrix", response_model=schemas.MatrixResponse)
 async def get_dataset_matrix(
     dataset_id: int,
+    limit: int = Query(50, gt=0, le=500, description="Max number of features to return per page"),
+    offset: int = Query(0, ge=0, description="Number of features to skip (cursor position)"),
+    feature_ids: Optional[List[int]] = Query(None, description="Restrict to specific feature IDs"),
     measurement_type: Optional[str] = Query(None),
-    limit_features: int = Query(50, gt=0, le=500),
     session: AsyncSession = Depends(get_session),
 ):
-    # get samples in dataset
+    """Return a paginated sparse-matrix slice for a dataset.
+
+    The response payload is structured as three axis-label arrays
+    (``timepoints``, ``features``, ``samples``) plus a single flat 1-D
+    ``measurements`` array in **feature-major** order
+    (``measurements[i * n_samples + j]`` is the value for
+    ``features[i]`` × ``samples[j]``, or ``null`` when absent).
+
+    Pagination is offset-based over the *feature* axis.  Use the
+    ``pagination.next_offset`` field to fetch the next page; it is
+    ``null`` when the last page has been reached.
+
+    When ``measurement_type`` is provided, only features that have at
+    least one measurement of that type are counted and returned.
+    """
+    from sqlalchemy import func as sa_func
+
+    # ------------------------------------------------------------------ #
+    # 1. Samples (all samples for the dataset – no pagination here)
+    # ------------------------------------------------------------------ #
     sample_stmt = (
         select(models.Sample)
         .where(models.Sample.dataset_id == dataset_id)
@@ -335,102 +356,148 @@ async def get_dataset_matrix(
     sample_result = await session.execute(sample_stmt)
     samples = sample_result.scalars().all()
 
-    if not samples:
-        return {
-            "dataset_id": dataset_id,
-            "samples": [],
-            "features": [],
-            "rows": [],
-            "summary": {
-                "n_samples": 0,
-                "n_features": 0,
-                "n_measurements": 0,
-            },
-        }
+    # ------------------------------------------------------------------ #
+    # 2. Timepoints for the dataset
+    # ------------------------------------------------------------------ #
+    tp_stmt = (
+        select(models.Timepoint)
+        .where(models.Timepoint.dataset_id == dataset_id)
+        .order_by(models.Timepoint.id)
+    )
+    tp_result = await session.execute(tp_stmt)
+    timepoints = tp_result.scalars().all()
 
+    # ------------------------------------------------------------------ #
+    # 3. Total feature count (for pagination metadata).
+    #    When measurement_type is given, count only features that have
+    #    at least one matching measurement so pagination reflects the
+    #    filtered set, not the full feature catalogue.
+    # ------------------------------------------------------------------ #
+    if measurement_type:
+        count_stmt = (
+            select(sa_func.count(sa_func.distinct(models.Measurement.feature_id)))
+            .join(models.Feature, models.Measurement.feature_id == models.Feature.id)
+            .where(
+                models.Feature.dataset_id == dataset_id,
+                models.Measurement.measurement_type == measurement_type,
+                models.Measurement.is_deleted.is_(False),
+            )
+        )
+        if feature_ids:
+            count_stmt = count_stmt.where(models.Feature.id.in_(feature_ids))
+    else:
+        count_stmt = select(sa_func.count(models.Feature.id)).where(
+            models.Feature.dataset_id == dataset_id
+        )
+        if feature_ids:
+            count_stmt = count_stmt.where(models.Feature.id.in_(feature_ids))
+    count_result = await session.execute(count_stmt)
+    total_features: int = count_result.scalar_one()
+
+    # ------------------------------------------------------------------ #
+    # 4. Paginated feature slice.
+    #    When measurement_type is given, restrict to features that have
+    #    at least one measurement of that type.
+    # ------------------------------------------------------------------ #
+    if measurement_type:
+        feat_stmt = (
+            select(models.Feature)
+            .join(models.Measurement, models.Measurement.feature_id == models.Feature.id)
+            .where(
+                models.Feature.dataset_id == dataset_id,
+                models.Measurement.measurement_type == measurement_type,
+                models.Measurement.is_deleted.is_(False),
+            )
+            .distinct()
+            .order_by(models.Feature.id)
+            .offset(offset)
+            .limit(limit)
+        )
+    else:
+        feat_stmt = (
+            select(models.Feature)
+            .where(models.Feature.dataset_id == dataset_id)
+            .order_by(models.Feature.id)
+            .offset(offset)
+            .limit(limit)
+        )
+    if feature_ids:
+        feat_stmt = feat_stmt.where(models.Feature.id.in_(feature_ids))
+    feat_result = await session.execute(feat_stmt)
+    features = feat_result.scalars().all()
+
+    # ------------------------------------------------------------------ #
+    # 5. Build empty response when there are no samples or features
+    # ------------------------------------------------------------------ #
+    next_offset: Optional[int] = None
+    if offset + limit < total_features:
+        next_offset = offset + limit
+
+    if not samples or not features:
+        return schemas.MatrixResponse(
+            dataset_id=dataset_id,
+            timepoints=[schemas.MatrixTimepoint.model_validate(tp) for tp in timepoints],
+            features=[schemas.MatrixFeature.model_validate(f) for f in features],
+            samples=[schemas.MatrixSample.model_validate(s) for s in samples],
+            measurements=[],
+            pagination=schemas.MatrixPagination(
+                limit=limit,
+                offset=offset,
+                total_features=total_features,
+                next_offset=next_offset,
+            ),
+        )
+
+    # ------------------------------------------------------------------ #
+    # 6. Measurements for the current feature slice
+    # ------------------------------------------------------------------ #
+    feature_id_page = [f.id for f in features]
     sample_ids = [s.id for s in samples]
 
-    # get measurements joined with features
     meas_stmt = (
         select(
+            models.Measurement.feature_id,
             models.Measurement.sample_id,
             models.Measurement.value,
-            models.Measurement.measurement_type,
-            models.Feature.id.label("feature_id"),
-            models.Feature.name.label("feature_name"),
-            models.Feature.feature_type.label("feature_type"),
         )
-        .join(models.Feature, models.Measurement.feature_id == models.Feature.id)
-        .where(models.Measurement.sample_id.in_(sample_ids))
+        .where(
+            models.Measurement.feature_id.in_(feature_id_page),
+            models.Measurement.sample_id.in_(sample_ids),
+            models.Measurement.is_deleted.is_(False),
+        )
+        .order_by(models.Measurement.feature_id, models.Measurement.sample_id)
     )
-
     if measurement_type:
-        meas_stmt = meas_stmt.where(models.Measurement.measurement_type == measurement_type)
-
-    meas_stmt = meas_stmt.order_by(models.Feature.id, models.Measurement.sample_id)
+        meas_stmt = meas_stmt.where(
+            models.Measurement.measurement_type == measurement_type
+        )
 
     meas_result = await session.execute(meas_stmt)
-    measurements = meas_result.all()
+    # Build lookup: (feature_id, sample_id) -> value
+    lookup: Dict[tuple, float] = {(row.feature_id, row.sample_id): row.value for row in meas_result}
 
-    if not measurements:
-        return {
-            "dataset_id": dataset_id,
-            "samples": [{"id": s.id, "name": s.name} for s in samples],
-            "features": [],
-            "rows": [],
-            "summary": {
-                "n_samples": len(samples),
-                "n_features": 0,
-                "n_measurements": 0,
-            },
-        }
+    # ------------------------------------------------------------------ #
+    # 7. Flatten to 1-D measurement array (feature-major order)
+    # ------------------------------------------------------------------ #
+    flat_measurements: List[Optional[float]] = [
+        lookup.get((fid, sid))
+        for fid in feature_id_page
+        for sid in sample_ids
+    ]
 
-    # preserve feature order, then optionally truncate preview
-    feature_seen = []
-    feature_meta = {}
-    for m in measurements:
-        if m.feature_id not in feature_meta:
-            feature_seen.append(m.feature_id)
-            feature_meta[m.feature_id] = {
-                "id": m.feature_id,
-                "name": m.feature_name,
-                "feature_type": m.feature_type,
-            }
-
-    feature_seen = feature_seen[:limit_features]
-    feature_set = set(feature_seen)
-
-    matrix = defaultdict(dict)
-    measurement_count = 0
-
-    for m in measurements:
-        if m.feature_id in feature_set:
-            matrix[m.feature_id][m.sample_id] = m.value
-            measurement_count += 1
-
-    rows = []
-    for fid in feature_seen:
-        row = {
-            "feature_id": fid,
-            "feature_name": feature_meta[fid]["name"],
-            "feature_type": feature_meta[fid]["feature_type"],
-            "values": [
-                matrix[fid].get(s.id) for s in samples
-            ],
-        }
-        rows.append(row)
-
-    return {
-        "dataset_id": dataset_id,
-        "samples": [{"id": s.id, "name": s.name} for s in samples],
-        "features": [feature_meta[fid] for fid in feature_seen],
-        "rows": rows,
-        "summary": {
-            "n_samples": len(samples),
-            "n_features": len(feature_seen),
-            "n_measurements": measurement_count,
-        },
-    }
+    return schemas.MatrixResponse(
+        dataset_id=dataset_id,
+        timepoints=[schemas.MatrixTimepoint.model_validate(tp) for tp in timepoints],
+        features=[schemas.MatrixFeature.model_validate(f) for f in features],
+        samples=[schemas.MatrixSample.model_validate(s) for s in samples],
+        measurements=flat_measurements,
+        pagination=schemas.MatrixPagination(
+            limit=limit,
+            offset=offset,
+            total_features=total_features,
+            next_offset=next_offset,
+        ),
+    )
 
 @app.get("/files/{file_id}")
 async def get_file(
