@@ -489,30 +489,49 @@ async def main(study_dir_str: str) -> None:
     logger.info("=== Running background QA validation pipeline ===")
     engine_qc = create_async_engine(db_url, echo=False)
     maker_qc = async_sessionmaker(bind=engine_qc, expire_on_commit=False, class_=AsyncSession)
+    qc_all_ok = True
     try:
-        async with maker_qc() as qc_session:
-            for ds_summary in summary["datasets"]:
-                dataset_id = ds_summary.get("dataset_id")
-                matrix_file = ds_summary.get("matrix_file")
-                if dataset_id is None or matrix_file is None:
-                    logger.warning(
-                        "Skipping QA for dataset '%s': summary is missing "
-                        "dataset_id or matrix_file (got %r).",
-                        ds_summary.get("name", "<unknown>"),
-                        ds_summary,
-                    )
-                    continue
-                matrix_df = validated_matrices[matrix_file]
-                await run_qc_pipeline(qc_session, dataset_id, matrix_df)
-        logger.info("QA validation pipeline completed for all datasets.")
-    except Exception as exc:
-        logger.warning(
-            "QA validation pipeline encountered an error (study data is preserved): %s",
-            exc,
-            exc_info=True,
-        )
+        for ds_summary in summary["datasets"]:
+            dataset_id = ds_summary.get("dataset_id")
+            matrix_file = ds_summary.get("matrix_file")
+            ds_name = ds_summary.get("name", "<unknown>")
+            if dataset_id is None or matrix_file is None:
+                logger.warning(
+                    "Skipping QA for dataset '%s': summary is missing "
+                    "dataset_id or matrix_file (got %r).",
+                    ds_name,
+                    ds_summary,
+                )
+                qc_all_ok = False
+                continue
+            matrix_df = validated_matrices.get(matrix_file)
+            if matrix_df is None:
+                logger.warning(
+                    "Skipping QA for dataset '%s': matrix file %r not found in validated matrices.",
+                    ds_name,
+                    matrix_file,
+                )
+                qc_all_ok = False
+                continue
+            try:
+                async with maker_qc() as qc_session:
+                    await run_qc_pipeline(qc_session, dataset_id, matrix_df)
+            except Exception as exc:
+                logger.warning(
+                    "QA validation failed for dataset '%s' (id=%s, study data is preserved): %s",
+                    ds_name,
+                    dataset_id,
+                    exc,
+                    exc_info=True,
+                )
+                qc_all_ok = False
     finally:
         await engine_qc.dispose()
+
+    if qc_all_ok:
+        logger.info("QA validation pipeline completed for all datasets.")
+    else:
+        logger.warning("QA validation pipeline completed with one or more errors; see warnings above.")
 
     elapsed = time.monotonic() - start_time
 

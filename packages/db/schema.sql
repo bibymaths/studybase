@@ -38,7 +38,7 @@ CREATE TABLE IF NOT EXISTS datasets (
     description         TEXT,
     modality            TEXT NOT NULL CHECK (modality IN ('rna_seq','ptm','time_series')),
     time_unit           TEXT,
-    status              TEXT,
+    status              TEXT CHECK (status IS NULL OR status IN ('ok','requires_curator_review')),
     dataset_qc_metrics  JSONB,
     created_at          TIMESTAMPTZ DEFAULT now(),
     updated_at          TIMESTAMPTZ DEFAULT now(),
