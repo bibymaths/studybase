@@ -9,6 +9,7 @@ duckdb
 aiofiles
 pandas
 python-dotenv
+ruff
 # Test dependencies
 pytest
 pytest-asyncio

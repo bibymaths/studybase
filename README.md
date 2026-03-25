@@ -93,7 +93,7 @@ The `accessions` JSONB column on `studies` tracks public repository submissions.
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | `/health` | Health check |
-| GET | `/studies` | List studies (cursor pagination, `?after=<id>`) |
+| GET | `/studies` | List studies (cursor pagination, `?cursor=<id>`; returns records with `id > cursor`) |
 | GET | `/datasets?study_id=` | List datasets (cursor pagination) |
 | GET | `/samples?dataset_id=` | List samples with timepoint (cursor pagination) |
 | GET | `/features?dataset_id=&feature_type=` | List features (cursor pagination) |
@@ -175,7 +175,7 @@ DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:5432/bioinfo pytho
 cd apps/web
 
 # Install dependencies:
-npm ci
+npm install
 
 # Create a .env.local file:
 # API_INTERNAL_URL=http://localhost:8000
