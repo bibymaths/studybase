@@ -1,5 +1,24 @@
 -- PostgreSQL schema for the bioinformatics platform
 
+-- -------------------------------------------------------------------------
+-- Audit log table – records every INSERT/UPDATE/soft-DELETE on the three
+-- core entities (studies, datasets, measurements).  Populated automatically
+-- by the audit_log_trigger_fn() trigger function defined below.
+-- -------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS audit_logs (
+    id          BIGSERIAL PRIMARY KEY,
+    table_name  TEXT        NOT NULL,
+    record_id   BIGINT      NOT NULL,
+    operation   TEXT        NOT NULL CHECK (operation IN ('INSERT','UPDATE','DELETE')),
+    old_data    JSONB,
+    new_data    JSONB,
+    changed_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    user_id     TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_audit_logs_table_record
+    ON audit_logs (table_name, record_id);
+
 CREATE TABLE IF NOT EXISTS studies (
     id             BIGSERIAL PRIMARY KEY,
     name           TEXT NOT NULL,
@@ -8,7 +27,8 @@ CREATE TABLE IF NOT EXISTS studies (
     ontology       JSONB,
     accessions     JSONB,
     created_at     TIMESTAMPTZ DEFAULT now(),
-    updated_at     TIMESTAMPTZ DEFAULT now()
+    updated_at     TIMESTAMPTZ DEFAULT now(),
+    is_deleted     BOOLEAN NOT NULL DEFAULT FALSE
 );
 
 CREATE TABLE IF NOT EXISTS datasets (
@@ -19,7 +39,8 @@ CREATE TABLE IF NOT EXISTS datasets (
     modality       TEXT NOT NULL CHECK (modality IN ('rna_seq','ptm','time_series')),
     time_unit      TEXT,
     created_at     TIMESTAMPTZ DEFAULT now(),
-    updated_at     TIMESTAMPTZ DEFAULT now()
+    updated_at     TIMESTAMPTZ DEFAULT now(),
+    is_deleted     BOOLEAN NOT NULL DEFAULT FALSE
 );
 
 CREATE TABLE IF NOT EXISTS timepoints (
@@ -75,6 +96,7 @@ CREATE TABLE IF NOT EXISTS measurements (
     unit           TEXT,
     measurement_type TEXT,
     created_at     TIMESTAMPTZ DEFAULT now(),
+    is_deleted     BOOLEAN NOT NULL DEFAULT FALSE,
     CONSTRAINT fk_measurement_timepoint
         FOREIGN KEY (timepoint_id)
         REFERENCES timepoints(id)
@@ -184,3 +206,83 @@ CREATE INDEX IF NOT EXISTS idx_measurements_sample ON measurements (sample_id);
 CREATE INDEX IF NOT EXISTS idx_measurements_feature ON measurements (feature_id);
 CREATE INDEX IF NOT EXISTS idx_expression_measurements_gene ON expression_measurements (gene_feature_id);
 CREATE INDEX IF NOT EXISTS idx_ptm_measurements_ptm ON ptm_measurements (ptm_feature_id);
+
+-- -------------------------------------------------------------------------
+-- Audit trigger function
+-- Captures old and new row state as JSONB, along with the operation type,
+-- a timestamp, and an optional application-level user ID supplied via the
+-- session parameter ``app.current_user_id``.
+--
+-- Soft-deletes (UPDATE where is_deleted flips false → true) are recorded
+-- with operation = 'DELETE' so callers can distinguish them from plain edits.
+-- -------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION audit_log_trigger_fn()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_user_id   TEXT;
+    v_old       JSONB;
+    v_new       JSONB;
+    v_record_id BIGINT;
+    v_operation TEXT;
+BEGIN
+    -- Attempt to read a user ID set by the application layer.
+    BEGIN
+        v_user_id := current_setting('app.current_user_id', true);
+        IF v_user_id = '' THEN
+            v_user_id := NULL;
+        END IF;
+    EXCEPTION WHEN OTHERS THEN
+        v_user_id := NULL;
+    END;
+
+    IF TG_OP = 'INSERT' THEN
+        v_old       := NULL;
+        v_new       := to_jsonb(NEW);
+        v_record_id := NEW.id;
+        v_operation := 'INSERT';
+    ELSIF TG_OP = 'UPDATE' THEN
+        v_record_id := NEW.id;
+        -- Soft-delete: is_deleted toggled false → true; log as DELETE so
+        -- readers can distinguish soft-deletes from regular field updates.
+        IF OLD.is_deleted IS DISTINCT FROM TRUE AND NEW.is_deleted = TRUE THEN
+            v_old       := to_jsonb(OLD);
+            v_new       := NULL;
+            v_operation := 'DELETE';
+        ELSE
+            v_old       := to_jsonb(OLD);
+            v_new       := to_jsonb(NEW);
+            v_operation := 'UPDATE';
+        END IF;
+    ELSE  -- physical DELETE
+        v_old       := to_jsonb(OLD);
+        v_new       := NULL;
+        v_record_id := OLD.id;
+        v_operation := 'DELETE';
+    END IF;
+
+    INSERT INTO audit_logs (table_name, record_id, operation, old_data, new_data, changed_at, user_id)
+    VALUES (TG_TABLE_NAME, v_record_id, v_operation, v_old, v_new, now(), v_user_id);
+
+    RETURN NULL;
+END;
+$$;
+
+-- Triggers for studies
+DROP TRIGGER IF EXISTS trg_audit_studies ON studies;
+CREATE TRIGGER trg_audit_studies
+AFTER INSERT OR UPDATE OR DELETE ON studies
+FOR EACH ROW EXECUTE FUNCTION audit_log_trigger_fn();
+
+-- Triggers for datasets
+DROP TRIGGER IF EXISTS trg_audit_datasets ON datasets;
+CREATE TRIGGER trg_audit_datasets
+AFTER INSERT OR UPDATE OR DELETE ON datasets
+FOR EACH ROW EXECUTE FUNCTION audit_log_trigger_fn();
+
+-- Triggers for measurements
+DROP TRIGGER IF EXISTS trg_audit_measurements ON measurements;
+CREATE TRIGGER trg_audit_measurements
+AFTER INSERT OR UPDATE OR DELETE ON measurements
+FOR EACH ROW EXECUTE FUNCTION audit_log_trigger_fn();

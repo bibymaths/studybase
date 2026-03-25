@@ -48,8 +48,9 @@ async def list_studies(
         cursor: Optional[int] = Query(None),
         session: AsyncSession = Depends(get_session),
 ):
-    """Return a paginated list of studies."""
-    stmt = get_paginated_query(models.Study, None, limit, cursor)
+    """Return a paginated list of active (non-deleted) studies."""
+    filters = [models.Study.is_deleted.is_(False)]
+    stmt = get_paginated_query(models.Study, filters, limit, cursor)
     result = await session.execute(stmt)
     items = result.scalars().all()
     next_cursor = None
@@ -69,7 +70,7 @@ async def list_datasets(
         cursor: Optional[int] = Query(None),
         session: AsyncSession = Depends(get_session),
 ):
-    filters = []
+    filters = [models.Dataset.is_deleted.is_(False)]
     if study_id is not None:
         filters.append(models.Dataset.study_id == study_id)
     stmt = get_paginated_query(models.Dataset, filters, limit, cursor)
@@ -142,7 +143,7 @@ async def list_measurements(
         cursor: Optional[int] = Query(None),
         session: AsyncSession = Depends(get_session),
 ):
-    filters = []
+    filters = [models.Measurement.is_deleted.is_(False)]
     if sample_id is not None:
         filters.append(models.Measurement.sample_id == sample_id)
     if feature_id is not None:
@@ -334,3 +335,97 @@ async def search(
 async def health() -> Dict[str, Any]:
     """Simple health check."""
     return {"status": "ok", "timestamp": datetime.utcnow().isoformat()}
+
+
+# ---------------------------------------------------------------------------
+# Soft-delete endpoints
+# ---------------------------------------------------------------------------
+
+@app.delete("/studies/{study_id}", response_model=Dict[str, Any])
+async def delete_study(
+    study_id: int,
+    session: AsyncSession = Depends(get_session),
+):
+    """Soft-delete a study by setting is_deleted=True."""
+    stmt = select(models.Study).where(
+        models.Study.id == study_id,
+        models.Study.is_deleted.is_(False),
+    )
+    result = await session.execute(stmt)
+    study = result.scalar_one_or_none()
+    if study is None:
+        raise HTTPException(status_code=404, detail="Study not found")
+    study.is_deleted = True
+    study.updated_at = datetime.utcnow()
+    await session.commit()
+    return {"deleted": True, "id": study_id}
+
+
+@app.delete("/datasets/{dataset_id}", response_model=Dict[str, Any])
+async def delete_dataset(
+    dataset_id: int,
+    session: AsyncSession = Depends(get_session),
+):
+    """Soft-delete a dataset by setting is_deleted=True."""
+    stmt = select(models.Dataset).where(
+        models.Dataset.id == dataset_id,
+        models.Dataset.is_deleted.is_(False),
+    )
+    result = await session.execute(stmt)
+    dataset = result.scalar_one_or_none()
+    if dataset is None:
+        raise HTTPException(status_code=404, detail="Dataset not found")
+    dataset.is_deleted = True
+    dataset.updated_at = datetime.utcnow()
+    await session.commit()
+    return {"deleted": True, "id": dataset_id}
+
+
+@app.delete("/measurements/{measurement_id}", response_model=Dict[str, Any])
+async def delete_measurement(
+    measurement_id: int,
+    session: AsyncSession = Depends(get_session),
+):
+    """Soft-delete a measurement by setting is_deleted=True."""
+    stmt = select(models.Measurement).where(
+        models.Measurement.id == measurement_id,
+        models.Measurement.is_deleted.is_(False),
+    )
+    result = await session.execute(stmt)
+    measurement = result.scalar_one_or_none()
+    if measurement is None:
+        raise HTTPException(status_code=404, detail="Measurement not found")
+    measurement.is_deleted = True
+    await session.commit()
+    return {"deleted": True, "id": measurement_id}
+
+
+# ---------------------------------------------------------------------------
+# Audit log endpoint
+# ---------------------------------------------------------------------------
+
+@app.get("/audit-logs", response_model=Dict[str, Any])
+async def list_audit_logs(
+    table_name: Optional[str] = Query(None, description="Filter by table name"),
+    record_id: Optional[int] = Query(None, description="Filter by record ID"),
+    limit: int = Query(50, gt=0, le=200),
+    cursor: Optional[int] = Query(None),
+    session: AsyncSession = Depends(get_session),
+):
+    """Return a paginated list of audit log entries."""
+    filters: List[Any] = []
+    if table_name is not None:
+        filters.append(models.AuditLog.table_name == table_name)
+    if record_id is not None:
+        filters.append(models.AuditLog.record_id == record_id)
+    stmt = get_paginated_query(models.AuditLog, filters if filters else None, limit, cursor)
+    result = await session.execute(stmt)
+    items = result.scalars().all()
+    next_cursor = None
+    if len(items) > limit:
+        next_cursor = items[-1].id
+        items = items[:-1]
+    return {
+        "data": [schemas.AuditLog.model_validate(item) for item in items],
+        "next_cursor": next_cursor,
+    }

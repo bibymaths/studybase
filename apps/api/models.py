@@ -16,9 +16,11 @@ from sqlalchemy import (
     String,
     Text,
     Double,
+    Boolean,
     ForeignKey,
     JSON,
     DateTime,
+    func,
 )
 from sqlalchemy.dialects.postgresql import JSONB as _PG_JSONB
 from sqlalchemy.orm import relationship
@@ -33,6 +35,26 @@ _FK_TYPE = BigInteger().with_variant(Integer, "sqlite")
 _JSONB = _PG_JSONB().with_variant(JSON(), "sqlite")
 
 
+class AuditLog(Base):
+    """Records every INSERT, UPDATE, or soft-DELETE on studies/datasets/measurements.
+
+    On PostgreSQL this table is populated automatically by the
+    ``audit_log_trigger_fn`` trigger.  The model is defined here so the API
+    can read and expose audit entries via the /audit-logs endpoint.
+    """
+
+    __tablename__ = "audit_logs"
+
+    id = Column(_PK_TYPE, primary_key=True, autoincrement=True, index=True)
+    table_name = Column(Text, nullable=False)
+    record_id = Column(_FK_TYPE, nullable=False)
+    operation = Column(String(10), nullable=False)
+    old_data = Column(_JSONB)
+    new_data = Column(_JSONB)
+    changed_at = Column(DateTime, nullable=False, server_default=func.now())
+    user_id = Column(Text)
+
+
 class Study(Base):
     __tablename__ = "studies"
 
@@ -44,6 +66,7 @@ class Study(Base):
     accessions = Column(_JSONB)
     created_at = Column(DateTime)
     updated_at = Column(DateTime)
+    is_deleted = Column(Boolean, nullable=False, default=False)
 
     datasets = relationship("Dataset", back_populates="study")
 
@@ -59,6 +82,7 @@ class Dataset(Base):
     time_unit = Column(Text)
     created_at = Column(DateTime)
     updated_at = Column(DateTime)
+    is_deleted = Column(Boolean, nullable=False, default=False)
 
     study = relationship("Study", back_populates="datasets")
     samples = relationship("Sample", back_populates="dataset")
@@ -129,6 +153,7 @@ class Measurement(Base):
     unit = Column(Text)
     measurement_type = Column(Text)
     created_at = Column(DateTime)
+    is_deleted = Column(Boolean, nullable=False, default=False)
 
     sample = relationship("Sample", back_populates="measurements")
     feature = relationship("Feature", back_populates="measurements")
