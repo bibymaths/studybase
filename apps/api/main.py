@@ -14,9 +14,10 @@ from pathlib import Path
 from fastapi.responses import FileResponse
 from fastapi import FastAPI, Depends, HTTPException, Query
 from sqlalchemy import select, and_, asc
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
-from collections import defaultdict
+from collections import defaultdict, deque
 
 import models
 import schemas
@@ -129,14 +130,16 @@ async def list_dataset_versions(
     if dataset is None:
         raise HTTPException(status_code=404, detail="Dataset not found")
 
-    # Walk up the previous_version_id chain to find the root (v1) ancestor.
-    root_id = dataset_id
-    visited: set[int] = {dataset_id}
+    # Walk up the previous_version_id chain to find the root (v1) ancestor,
+    # collecting each ancestor along the way.
+    versions_map: dict[int, models.Dataset] = {dataset.id: dataset}
     current = dataset
     while current.previous_version_id is not None:
-        if current.previous_version_id in visited:
-            break  # Guard against cycles (shouldn't happen, but be safe).
-        visited.add(current.previous_version_id)
+        if current.previous_version_id in versions_map:
+            raise HTTPException(
+                status_code=500,
+                detail="Corrupted version lineage: cycle detected",
+            )
         prev_stmt = select(models.Dataset).where(
             models.Dataset.id == current.previous_version_id,
             models.Dataset.is_deleted.is_(False),
@@ -144,42 +147,36 @@ async def list_dataset_versions(
         prev_result = await session.execute(prev_stmt)
         prev = prev_result.scalar_one_or_none()
         if prev is None:
-            break
-        root_id = prev.id
+            raise HTTPException(
+                status_code=500,
+                detail="Corrupted version lineage: broken chain",
+            )
+        versions_map[prev.id] = prev
         current = prev
 
-    # Collect all descendants of the root (including the root itself) by
-    # iterating through the chain from root to tip.
-    all_versions: list[models.Dataset] = []
-    queue: list[int] = [root_id]
-    seen: set[int] = set()
-    while queue:
-        cid = queue.pop(0)
-        if cid in seen:
-            continue
-        seen.add(cid)
-        ds_stmt = select(models.Dataset).where(
-            models.Dataset.id == cid,
-            models.Dataset.is_deleted.is_(False),
-        )
-        ds_result = await session.execute(ds_stmt)
-        ds = ds_result.scalar_one_or_none()
-        if ds is None:
-            continue
-        all_versions.append(ds)
-        # Find children (datasets whose previous_version_id points to this id).
+    # `current` is now the root. Walk down from the root using level-batched
+    # IN queries (one query per depth level) so the full chain is fetched in
+    # O(depth) round-trips rather than O(n).
+    frontier: deque[int] = deque([current.id])
+    while frontier:
+        current_ids = list(frontier)
+        frontier.clear()
         child_stmt = select(models.Dataset).where(
-            models.Dataset.previous_version_id == cid,
+            models.Dataset.previous_version_id.in_(current_ids),
             models.Dataset.is_deleted.is_(False),
         )
         child_result = await session.execute(child_stmt)
         children = child_result.scalars().all()
         for child in children:
-            queue.append(child.id)
+            if child.id not in versions_map:
+                versions_map[child.id] = child
+                frontier.append(child.id)
 
-    all_versions.sort(key=lambda d: d.version)
+    all_versions = sorted(versions_map.values(), key=lambda d: d.version)
     return {
-        "data": [schemas.DatasetDetail.model_validate(v).model_dump() for v in all_versions],
+        # Use schemas.Dataset (not DatasetDetail) to omit dataset_qc_metrics,
+        # which can be large and does not belong in a list-style response.
+        "data": [schemas.Dataset.model_validate(v).model_dump() for v in all_versions],
     }
 
 
@@ -190,8 +187,10 @@ async def create_dataset_version(
 ):
     """Create a new version of an existing dataset.
 
-    - Inherits all metadata (study_id, name, description, modality, time_unit,
-      status, dataset_qc_metrics) from the current (non-archived) dataset.
+    - Inherits descriptive metadata (study_id, name, description, modality,
+      time_unit) from the current (non-archived) dataset.
+    - Resets status and dataset_qc_metrics to NULL so they accurately reflect
+      the new (initially empty) dataset rather than the previous version's data.
     - Increments the version number and updates the version_tag (e.g. v2, v3).
     - Marks the current dataset as archived.
     - The new dataset starts with no samples, features, or measurements so the
@@ -219,8 +218,8 @@ async def create_dataset_version(
         description=current.description,
         modality=current.modality,
         time_unit=current.time_unit,
-        status=current.status,
-        dataset_qc_metrics=current.dataset_qc_metrics,
+        status=None,
+        dataset_qc_metrics=None,
         version=new_version,
         version_tag=f"v{new_version}",
         is_archived=False,
@@ -234,7 +233,14 @@ async def create_dataset_version(
     current.is_archived = True
     current.updated_at = datetime.utcnow()
 
-    await session.commit()
+    try:
+        await session.commit()
+    except IntegrityError:
+        await session.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="A new version of this dataset already exists",
+        )
     await session.refresh(new_dataset)
     return schemas.DatasetDetail.model_validate(new_dataset).model_dump()
 

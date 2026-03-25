@@ -213,6 +213,12 @@ CREATE INDEX IF NOT EXISTS idx_measurements_feature ON measurements (feature_id)
 CREATE INDEX IF NOT EXISTS idx_expression_measurements_gene ON expression_measurements (gene_feature_id);
 CREATE INDEX IF NOT EXISTS idx_ptm_measurements_ptm ON ptm_measurements (ptm_feature_id);
 
+-- Enforce that each dataset version has at most one direct successor.
+-- NULLs are allowed in multiple rows (root versions have no predecessor).
+CREATE UNIQUE INDEX IF NOT EXISTS idx_datasets_unique_previous_version
+    ON datasets (previous_version_id)
+    WHERE previous_version_id IS NOT NULL;
+
 -- -------------------------------------------------------------------------
 -- Audit trigger function
 -- Captures old and new row state as JSONB, along with the operation type,

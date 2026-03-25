@@ -367,7 +367,7 @@ async def test_list_datasets_filter_by_version_tag(client: AsyncClient, db_sessi
 async def test_create_new_version_increments_version_and_archives_old(
     client: AsyncClient, db_session: AsyncSession
 ):
-    """POST /datasets/{id}/new-version creates v2, marks v1 archived, inherits metadata."""
+    """POST /datasets/{id}/new-version creates v2, marks v1 archived, inherits metadata, clears QC."""
     from datetime import datetime
 
     study = models.Study(name="Version Up Study", created_at=datetime.utcnow(), updated_at=datetime.utcnow())
@@ -377,6 +377,7 @@ async def test_create_new_version_increments_version_and_archives_old(
     ds = models.Dataset(
         study_id=study.id, name="Versioned DS", description="original",
         modality="rna_seq", time_unit="hours",
+        status="ok", dataset_qc_metrics={"sparsity_pct": 5.0},
         version=1, version_tag="v1", is_archived=False,
         created_at=datetime.utcnow(), updated_at=datetime.utcnow(),
     )
@@ -394,6 +395,9 @@ async def test_create_new_version_increments_version_and_archives_old(
     assert body["description"] == "original"
     assert body["modality"] == "rna_seq"
     assert body["time_unit"] == "hours"
+    # status and qc_metrics must be cleared so they don't mislead clients
+    assert body["status"] is None
+    assert body["dataset_qc_metrics"] is None
 
     # Old version must now be archived.
     await db_session.refresh(ds)
@@ -430,7 +434,7 @@ async def test_create_new_version_already_archived(client: AsyncClient, db_sessi
 
 @pytest.mark.asyncio
 async def test_list_dataset_versions(client: AsyncClient, db_session: AsyncSession):
-    """GET /datasets/{id}/versions returns all versions in the lineage."""
+    """GET /datasets/{id}/versions returns all versions in the lineage without QC metrics."""
     from datetime import datetime
 
     study = models.Study(name="Versions List Study", created_at=datetime.utcnow(), updated_at=datetime.utcnow())
@@ -440,6 +444,7 @@ async def test_list_dataset_versions(client: AsyncClient, db_session: AsyncSessi
     v1 = models.Dataset(
         study_id=study.id, name="Chain DS", modality="rna_seq",
         version=1, version_tag="v1", is_archived=True,
+        dataset_qc_metrics={"sparsity_pct": 2.0},
         created_at=datetime.utcnow(), updated_at=datetime.utcnow(),
     )
     db_session.add(v1)
@@ -461,12 +466,53 @@ async def test_list_dataset_versions(client: AsyncClient, db_session: AsyncSessi
     assert len(versions) == 2
     assert versions[0]["version_tag"] == "v1"
     assert versions[1]["version_tag"] == "v2"
+    # Versions list uses schemas.Dataset (no QC payload).
+    assert "dataset_qc_metrics" not in versions[0]
 
     # Query versions from the archived v1 gives the same result.
     resp2 = await client.get(f"/datasets/{v1.id}/versions")
     assert resp2.status_code == 200
     versions2 = resp2.json()["data"]
     assert len(versions2) == 2
+
+
+@pytest.mark.asyncio
+async def test_create_new_version_conflict_409(client: AsyncClient, db_session: AsyncSession):
+    """POST /datasets/{id}/new-version returns 409 when a successor already exists.
+
+    Simulates a race condition: a concurrent request already created a successor
+    for the same dataset (violating the unique index on previous_version_id)
+    while the current dataset is still not yet archived.
+    """
+    from datetime import datetime
+
+    study = models.Study(name="Conflict Study", created_at=datetime.utcnow(), updated_at=datetime.utcnow())
+    db_session.add(study)
+    await db_session.flush()
+
+    # v1 is the active (non-archived) dataset we'll attempt to version.
+    v1 = models.Dataset(
+        study_id=study.id, name="Conflict DS", modality="rna_seq",
+        version=1, version_tag="v1", is_archived=False,
+        created_at=datetime.utcnow(), updated_at=datetime.utcnow(),
+    )
+    db_session.add(v1)
+    await db_session.flush()
+
+    # Simulate a concurrent request that already inserted a successor for v1.
+    v2_existing = models.Dataset(
+        study_id=study.id, name="Conflict DS", modality="rna_seq",
+        version=2, version_tag="v2", is_archived=False,
+        previous_version_id=v1.id,
+        created_at=datetime.utcnow(), updated_at=datetime.utcnow(),
+    )
+    db_session.add(v2_existing)
+    await db_session.commit()
+
+    # v1 is not archived yet (the concurrent insert bypassed the endpoint), so
+    # the endpoint will find it and attempt another insert → unique violation → 409.
+    resp = await client.post(f"/datasets/{v1.id}/new-version")
+    assert resp.status_code == 409
 
 
 @pytest.mark.asyncio
