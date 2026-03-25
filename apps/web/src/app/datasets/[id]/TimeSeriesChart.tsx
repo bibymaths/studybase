@@ -168,10 +168,25 @@ export default function TimeSeriesChart({ datasetId }: TimeSeriesChartProps) {
   );
 
   useEffect(() => {
+    // When datasetId changes (via loadPage dependency), reset dataset-specific
+    // state before loading the first page to avoid rendering stale data.
+    setInitialized(false);
+    setTimepoints([]);
+    setSamples([]);
+    setFeatureRows([]);
+    setPagination(null);
+    setVisibleIds(new Set());
+    setError(null);
     loadPage(0);
   }, [loadPage]);
 
   // ── Chart data derivation ───────────────────────────────────────────────────
+
+  /** True when samples are linked to timepoints (i.e. dataset has a time axis). */
+  const hasTimepoints = useMemo(
+    () => timepoints.length > 0 && samples.some((s) => s.timepoint_id !== null),
+    [timepoints, samples],
+  );
 
   /**
    * Build the recharts data array.
@@ -183,20 +198,28 @@ export default function TimeSeriesChart({ datasetId }: TimeSeriesChartProps) {
   const chartData = useMemo<ChartDataPoint[]>(() => {
     if (!initialized || featureRows.length === 0) return [];
 
-    const useTimepoints =
-      timepoints.length > 0 && samples.some((s) => s.timepoint_id !== null);
-
     type XBucket = { label: string; sampleIndices: number[] };
 
-    const buckets: XBucket[] = useTimepoints
-      ? timepoints.map((tp) => ({
-          label: tp.label,
-          sampleIndices: samples.reduce<number[]>((acc, s, si) => {
-            if (s.timepoint_id === tp.id) acc.push(si);
-            return acc;
-          }, []),
-        }))
-      : samples.map((s, si) => ({ label: s.name, sampleIndices: [si] }));
+    let buckets: XBucket[];
+
+    if (hasTimepoints) {
+      // Pre-index samples by timepoint_id in a single O(n_samples) pass so
+      // bucket construction is O(n_timepoints) rather than O(n_timepoints × n_samples).
+      const samplesByTimepointId = new Map<number, number[]>();
+      samples.forEach((s, si) => {
+        if (s.timepoint_id !== null) {
+          const arr = samplesByTimepointId.get(s.timepoint_id) ?? [];
+          arr.push(si);
+          samplesByTimepointId.set(s.timepoint_id, arr);
+        }
+      });
+      buckets = timepoints.map((tp) => ({
+        label: tp.label,
+        sampleIndices: samplesByTimepointId.get(tp.id) ?? [],
+      }));
+    } else {
+      buckets = samples.map((s, si) => ({ label: s.name, sampleIndices: [si] }));
+    }
 
     return buckets.map(({ label, sampleIndices }) => {
       const point: ChartDataPoint = { label };
@@ -211,15 +234,20 @@ export default function TimeSeriesChart({ datasetId }: TimeSeriesChartProps) {
           point[`f${feature.id}_err`] = null;
         } else {
           const avg = mean(tpVals);
-          point[`f${feature.id}_mean`] = avg;
+          // When log scale is active, clamp non-positive means to null so
+          // Recharts doesn't attempt to render invalid log(x≤0) values.
+          const logInvalid = scaleType === 'log' && avg <= 0;
+          point[`f${feature.id}_mean`] = logInvalid ? null : avg;
           point[`f${feature.id}_err`] =
-            tpVals.length > 1 ? populationStdDev(tpVals, avg) : null;
+            !logInvalid && tpVals.length > 1
+              ? populationStdDev(tpVals, avg)
+              : null;
         }
       });
 
       return point;
     });
-  }, [initialized, featureRows, timepoints, samples]);
+  }, [initialized, featureRows, timepoints, samples, scaleType]);
 
   /** True when at least one data-point has a non-null std-dev for any feature. */
   const hasErrorBars = useMemo(
@@ -366,7 +394,7 @@ export default function TimeSeriesChart({ datasetId }: TimeSeriesChartProps) {
                 tickLine={{ stroke: '#D1D5DB' }}
                 axisLine={{ stroke: '#D1D5DB' }}
                 label={{
-                  value: 'Timepoint',
+                  value: hasTimepoints ? 'Timepoint' : 'Sample',
                   position: 'insideBottom',
                   offset: -12,
                   fontSize: 12,

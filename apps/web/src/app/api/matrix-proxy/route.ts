@@ -14,8 +14,14 @@ export async function GET(req: NextRequest) {
   });
   const qs = upstream.toString();
 
+  // Validate that datasetId is a safe numeric value before embedding it in the
+  // upstream URL path to prevent path-traversal / injection attacks.
+  if (!/^\d+$/.test(datasetId)) {
+    return NextResponse.json({ error: 'Invalid datasetId' }, { status: 400 });
+  }
+
   const apiBaseUrl = process.env.API_INTERNAL_URL || 'http://localhost:8000';
-  const url = `${apiBaseUrl}/datasets/${datasetId}/matrix${qs ? `?${qs}` : ''}`;
+  const url = `${apiBaseUrl}/datasets/${encodeURIComponent(datasetId)}/matrix${qs ? `?${qs}` : ''}`;
   const res = await fetch(url, { cache: 'no-store' });
 
   const text = await res.text();
