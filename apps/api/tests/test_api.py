@@ -1488,3 +1488,77 @@ async def test_feature_trajectory_measurement_type_filter(
     traj = study_result["datasets"][0]["trajectory"]
     # Only the rna_tpm measurement should be included.
     assert traj[0]["mean_value"] == pytest.approx(100.0)
+
+
+@pytest.mark.asyncio
+async def test_feature_trajectory_ambiguous_measurement_type_returns_400(
+    client: AsyncClient, db_session: AsyncSession
+):
+    """Returns HTTP 400 when multiple measurement types exist for the same
+    (feature_id, sample_id) and no measurement_type filter is specified."""
+    from datetime import datetime
+
+    study = models.Study(
+        name="Ambiguous MeasType Study",
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    db_session.add(study)
+    await db_session.flush()
+
+    dataset = models.Dataset(
+        study_id=study.id, name="Ambiguous DS", modality="rna_seq",
+        created_at=datetime.utcnow(), updated_at=datetime.utcnow(),
+    )
+    db_session.add(dataset)
+    await db_session.flush()
+
+    tp = models.Timepoint(dataset_id=dataset.id, label="T0")
+    db_session.add(tp)
+    await db_session.flush()
+
+    sample = models.Sample(
+        dataset_id=dataset.id, timepoint_id=tp.id, name="AMB_S1",
+        created_at=datetime.utcnow(), updated_at=datetime.utcnow(),
+    )
+    db_session.add(sample)
+    await db_session.flush()
+
+    feature = models.Feature(
+        dataset_id=dataset.id, name="AMBIGUOUS_MEAS_GENE_UNIQUE", feature_type="gene"
+    )
+    db_session.add(feature)
+    await db_session.flush()
+
+    # Two measurements for the same (feature_id, sample_id) with different types.
+    db_session.add(models.Measurement(
+        sample_id=sample.id, feature_id=feature.id,
+        value=100.0, measurement_type="rna_tpm",
+        created_at=datetime.utcnow(),
+    ))
+    db_session.add(models.Measurement(
+        sample_id=sample.id, feature_id=feature.id,
+        value=5000.0, measurement_type="rna_count",
+        created_at=datetime.utcnow(),
+    ))
+    await db_session.commit()
+
+    # Without specifying measurement_type the endpoint must refuse to guess.
+    resp = await client.get(
+        "/features/trajectory?feature_name=AMBIGUOUS_MEAS_GENE_UNIQUE"
+    )
+    assert resp.status_code == 400
+    assert "measurement_type" in resp.json()["detail"]
+
+    # With measurement_type specified, the endpoint succeeds and uses only those rows.
+    resp2 = await client.get(
+        "/features/trajectory?feature_name=AMBIGUOUS_MEAS_GENE_UNIQUE"
+        "&measurement_type=rna_tpm"
+    )
+    assert resp2.status_code == 200
+    body2 = resp2.json()
+    study_result = next(
+        r for r in body2["results"] if r["study_name"] == "Ambiguous MeasType Study"
+    )
+    traj = study_result["datasets"][0]["trajectory"]
+    assert traj[0]["mean_value"] == pytest.approx(100.0)

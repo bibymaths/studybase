@@ -209,6 +209,8 @@ CREATE TABLE IF NOT EXISTS ptm_measurements (
 
 CREATE INDEX IF NOT EXISTS idx_samples_dataset ON samples (dataset_id);
 CREATE INDEX IF NOT EXISTS idx_features_dataset ON features (dataset_id);
+-- Functional index for case-insensitive feature name lookups (GET /features/trajectory).
+CREATE INDEX IF NOT EXISTS idx_features_name_lower ON features (lower(name));
 CREATE INDEX IF NOT EXISTS idx_measurements_sample ON measurements (sample_id);
 CREATE INDEX IF NOT EXISTS idx_measurements_feature ON measurements (feature_id);
 CREATE INDEX IF NOT EXISTS idx_expression_measurements_gene ON expression_measurements (gene_feature_id);

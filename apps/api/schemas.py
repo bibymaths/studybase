@@ -200,7 +200,9 @@ class TimepointTrajectory(BaseModel):
     ``mean_value`` is the arithmetic mean of all sample values at this timepoint.
     ``normalized_value`` is ``mean_value`` divided by the control timepoint mean
     (the first chronological timepoint in the dataset).  Both fields are ``None``
-    when there are no measurements at this timepoint.
+    when there are no measurements at this timepoint. ``normalized_value`` may
+    also be ``None`` when the control timepoint mean is missing or zero, even if
+    ``mean_value`` is present.
     """
 
     timepoint_id: int

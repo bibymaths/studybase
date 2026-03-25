@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 from datetime import datetime
-from typing import Optional, List, Dict, Any
+from typing import Optional, List, Dict, Any, Tuple
 
 from pathlib import Path
 from fastapi.responses import FileResponse
@@ -781,6 +781,11 @@ async def get_feature_trajectory(
             models.Dataset.is_archived.is_(False),
             models.Study.is_deleted.is_(False),
         )
+        .order_by(
+            asc(models.Study.id),
+            asc(models.Dataset.id),
+            asc(models.Feature.id),
+        )
     )
     result = await session.execute(stmt)
     rows = result.all()
@@ -849,10 +854,38 @@ async def get_feature_trajectory(
     m_result = await session.execute(m_stmt)
     all_measurements = m_result.scalars().all()
 
-    # Fast lookup: (feature_id, sample_id) -> value
-    measurement_lookup: Dict[tuple, float] = {
-        (m.feature_id, m.sample_id): m.value for m in all_measurements
-    }
+    # Fast lookup: (feature_id, sample_id) -> value.
+    # When measurement_type is not provided multiple measurement rows may exist
+    # for the same (feature_id, sample_id) (different measurement types).
+    # Silently picking the last would yield nondeterministic results, so we
+    # detect that situation early and ask the caller to disambiguate.
+    if not measurement_type:
+        measurements_by_key: Dict[Tuple[int, int], List[models.Measurement]] = {}
+        for m in all_measurements:
+            key = (m.feature_id, m.sample_id)
+            measurements_by_key.setdefault(key, []).append(m)
+
+        duplicate_keys = [
+            key for key, ms in measurements_by_key.items() if len(ms) > 1
+        ]
+        if duplicate_keys:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "Multiple measurements found for the same feature and sample "
+                    "without specifying 'measurement_type'. Please provide a "
+                    "'measurement_type' query parameter to disambiguate "
+                    "(e.g. rna_tpm, rna_count)."
+                ),
+            )
+
+        measurement_lookup: Dict[Tuple[int, int], float] = {
+            key: ms[0].value for key, ms in measurements_by_key.items()
+        }
+    else:
+        measurement_lookup = {
+            (m.feature_id, m.sample_id): m.value for m in all_measurements
+        }
 
     # ------------------------------------------------------------------
     # Step 5 – assemble the response, grouped by study.
@@ -869,10 +902,10 @@ async def get_feature_trajectory(
         ds_map[dataset.id][1].append(feature)
 
     results: List[schemas.StudyTrajectory] = []
-    for study_id, (study, ds_map) in study_index.items():
+    for study_id, (study, ds_map) in sorted(study_index.items()):
         study_datasets: List[schemas.DatasetTrajectory] = []
 
-        for dataset_id, (dataset, features) in ds_map.items():
+        for dataset_id, (dataset, features) in sorted(ds_map.items()):
             timepoints = timepoints_by_dataset.get(dataset_id, [])
             control_tp_id: Optional[int] = timepoints[0].id if timepoints else None
 
