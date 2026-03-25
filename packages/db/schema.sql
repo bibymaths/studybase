@@ -212,16 +212,20 @@ CREATE INDEX IF NOT EXISTS idx_ptm_measurements_ptm ON ptm_measurements (ptm_fea
 -- Captures old and new row state as JSONB, along with the operation type,
 -- a timestamp, and an optional application-level user ID supplied via the
 -- session parameter ``app.current_user_id``.
+--
+-- Soft-deletes (UPDATE where is_deleted flips false → true) are recorded
+-- with operation = 'DELETE' so callers can distinguish them from plain edits.
 -- -------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION audit_log_trigger_fn()
 RETURNS TRIGGER
 LANGUAGE plpgsql
 AS $$
 DECLARE
-    v_user_id TEXT;
-    v_old     JSONB;
-    v_new     JSONB;
+    v_user_id   TEXT;
+    v_old       JSONB;
+    v_new       JSONB;
     v_record_id BIGINT;
+    v_operation TEXT;
 BEGIN
     -- Attempt to read a user ID set by the application layer.
     BEGIN
@@ -234,37 +238,51 @@ BEGIN
     END;
 
     IF TG_OP = 'INSERT' THEN
-        v_old := NULL;
-        v_new := to_jsonb(NEW);
+        v_old       := NULL;
+        v_new       := to_jsonb(NEW);
         v_record_id := NEW.id;
+        v_operation := 'INSERT';
     ELSIF TG_OP = 'UPDATE' THEN
-        v_old := to_jsonb(OLD);
-        v_new := to_jsonb(NEW);
         v_record_id := NEW.id;
-    ELSE  -- DELETE
-        v_old := to_jsonb(OLD);
-        v_new := NULL;
+        -- Soft-delete: is_deleted toggled false → true; log as DELETE so
+        -- readers can distinguish soft-deletes from regular field updates.
+        IF OLD.is_deleted IS DISTINCT FROM TRUE AND NEW.is_deleted = TRUE THEN
+            v_old       := to_jsonb(OLD);
+            v_new       := NULL;
+            v_operation := 'DELETE';
+        ELSE
+            v_old       := to_jsonb(OLD);
+            v_new       := to_jsonb(NEW);
+            v_operation := 'UPDATE';
+        END IF;
+    ELSE  -- physical DELETE
+        v_old       := to_jsonb(OLD);
+        v_new       := NULL;
         v_record_id := OLD.id;
+        v_operation := 'DELETE';
     END IF;
 
     INSERT INTO audit_logs (table_name, record_id, operation, old_data, new_data, changed_at, user_id)
-    VALUES (TG_TABLE_NAME, v_record_id, TG_OP, v_old, v_new, now(), v_user_id);
+    VALUES (TG_TABLE_NAME, v_record_id, v_operation, v_old, v_new, now(), v_user_id);
 
     RETURN NULL;
 END;
 $$;
 
 -- Triggers for studies
-CREATE OR REPLACE TRIGGER trg_audit_studies
+DROP TRIGGER IF EXISTS trg_audit_studies ON studies;
+CREATE TRIGGER trg_audit_studies
 AFTER INSERT OR UPDATE OR DELETE ON studies
 FOR EACH ROW EXECUTE FUNCTION audit_log_trigger_fn();
 
 -- Triggers for datasets
-CREATE OR REPLACE TRIGGER trg_audit_datasets
+DROP TRIGGER IF EXISTS trg_audit_datasets ON datasets;
+CREATE TRIGGER trg_audit_datasets
 AFTER INSERT OR UPDATE OR DELETE ON datasets
 FOR EACH ROW EXECUTE FUNCTION audit_log_trigger_fn();
 
 -- Triggers for measurements
-CREATE OR REPLACE TRIGGER trg_audit_measurements
+DROP TRIGGER IF EXISTS trg_audit_measurements ON measurements;
+CREATE TRIGGER trg_audit_measurements
 AFTER INSERT OR UPDATE OR DELETE ON measurements
 FOR EACH ROW EXECUTE FUNCTION audit_log_trigger_fn();

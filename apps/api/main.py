@@ -49,7 +49,7 @@ async def list_studies(
         session: AsyncSession = Depends(get_session),
 ):
     """Return a paginated list of active (non-deleted) studies."""
-    filters = [models.Study.is_deleted == False]  # noqa: E712
+    filters = [models.Study.is_deleted.is_(False)]
     stmt = get_paginated_query(models.Study, filters, limit, cursor)
     result = await session.execute(stmt)
     items = result.scalars().all()
@@ -70,7 +70,7 @@ async def list_datasets(
         cursor: Optional[int] = Query(None),
         session: AsyncSession = Depends(get_session),
 ):
-    filters = [models.Dataset.is_deleted == False]  # noqa: E712
+    filters = [models.Dataset.is_deleted.is_(False)]
     if study_id is not None:
         filters.append(models.Dataset.study_id == study_id)
     stmt = get_paginated_query(models.Dataset, filters, limit, cursor)
@@ -143,7 +143,7 @@ async def list_measurements(
         cursor: Optional[int] = Query(None),
         session: AsyncSession = Depends(get_session),
 ):
-    filters = [models.Measurement.is_deleted == False]  # noqa: E712
+    filters = [models.Measurement.is_deleted.is_(False)]
     if sample_id is not None:
         filters.append(models.Measurement.sample_id == sample_id)
     if feature_id is not None:
@@ -349,7 +349,7 @@ async def delete_study(
     """Soft-delete a study by setting is_deleted=True."""
     stmt = select(models.Study).where(
         models.Study.id == study_id,
-        models.Study.is_deleted == False,  # noqa: E712
+        models.Study.is_deleted.is_(False),
     )
     result = await session.execute(stmt)
     study = result.scalar_one_or_none()
@@ -369,7 +369,7 @@ async def delete_dataset(
     """Soft-delete a dataset by setting is_deleted=True."""
     stmt = select(models.Dataset).where(
         models.Dataset.id == dataset_id,
-        models.Dataset.is_deleted == False,  # noqa: E712
+        models.Dataset.is_deleted.is_(False),
     )
     result = await session.execute(stmt)
     dataset = result.scalar_one_or_none()
@@ -389,7 +389,7 @@ async def delete_measurement(
     """Soft-delete a measurement by setting is_deleted=True."""
     stmt = select(models.Measurement).where(
         models.Measurement.id == measurement_id,
-        models.Measurement.is_deleted == False,  # noqa: E712
+        models.Measurement.is_deleted.is_(False),
     )
     result = await session.execute(stmt)
     measurement = result.scalar_one_or_none()

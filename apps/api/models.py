@@ -20,6 +20,7 @@ from sqlalchemy import (
     ForeignKey,
     JSON,
     DateTime,
+    func,
 )
 from sqlalchemy.dialects.postgresql import JSONB as _PG_JSONB
 from sqlalchemy.orm import relationship
@@ -50,7 +51,7 @@ class AuditLog(Base):
     operation = Column(String(10), nullable=False)
     old_data = Column(_JSONB)
     new_data = Column(_JSONB)
-    changed_at = Column(DateTime, nullable=False)
+    changed_at = Column(DateTime, nullable=False, server_default=func.now())
     user_id = Column(Text)
 
 

@@ -143,6 +143,18 @@ async def test_soft_delete_dataset_not_found(client: AsyncClient):
     assert resp.status_code == 404
 
 
+@pytest.mark.asyncio
+async def test_soft_delete_dataset_twice(client: AsyncClient, db_session: AsyncSession):
+    """Attempting to soft-delete an already-deleted dataset should return 404."""
+    study = await _create_study(db_session, name="Dataset Delete Twice Study")
+    dataset = await _create_dataset(db_session, study.id)
+    await db_session.commit()
+
+    await client.delete(f"/datasets/{dataset.id}")
+    resp = await client.delete(f"/datasets/{dataset.id}")
+    assert resp.status_code == 404
+
+
 # ---------------------------------------------------------------------------
 # Soft-delete: Measurement
 # ---------------------------------------------------------------------------
@@ -199,6 +211,40 @@ async def test_soft_delete_measurement_not_found(client: AsyncClient):
     assert resp.status_code == 404
 
 
+@pytest.mark.asyncio
+async def test_soft_delete_measurement_twice(client: AsyncClient, db_session: AsyncSession):
+    """Attempting to soft-delete an already-deleted measurement should return 404."""
+    study = await _create_study(db_session, name="Meas Delete Twice Study")
+    dataset = await _create_dataset(db_session, study.id)
+
+    sample = models.Sample(
+        dataset_id=dataset.id,
+        name="MeasTwiceSample",
+        sample_type="test",
+        meta={},
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    db_session.add(sample)
+    await db_session.flush()
+
+    feature = models.Feature(
+        dataset_id=dataset.id,
+        name="MeasTwiceGene",
+        feature_type="gene",
+        meta={},
+    )
+    db_session.add(feature)
+    await db_session.flush()
+
+    meas = await _create_measurement(db_session, sample.id, feature.id)
+    await db_session.commit()
+
+    await client.delete(f"/measurements/{meas.id}")
+    resp = await client.delete(f"/measurements/{meas.id}")
+    assert resp.status_code == 404
+
+
 # ---------------------------------------------------------------------------
 # Audit log endpoint
 # ---------------------------------------------------------------------------
@@ -215,7 +261,11 @@ async def test_audit_logs_empty(client: AsyncClient):
 @pytest.mark.asyncio
 async def test_audit_log_model_and_endpoint(client: AsyncClient, db_session: AsyncSession):
     """Insert AuditLog entries directly (simulating what the PG trigger does)
-    and verify the /audit-logs endpoint returns them correctly."""
+    and verify the /audit-logs endpoint returns them correctly.
+
+    The trigger records soft-deletes (UPDATE where is_deleted flips false → true)
+    as operation='DELETE', matching what these test rows represent.
+    """
     now = datetime.utcnow()
 
     # INSERT entry

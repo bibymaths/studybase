@@ -54,6 +54,45 @@ def random_dna_sequence(length: int = 30) -> str:
     return ''.join(random.choices("ACGT", k=length))
 
 
+def _split_sql_statements(sql: str) -> list[str]:
+    """Split a SQL string into individual statements on semicolons.
+
+    Naive splitting on ``;`` breaks PL/pgSQL function bodies that contain
+    their own semicolons inside dollar-quoted blocks (``$$ ... $$``).
+    This helper scans the string character-by-character and only splits on
+    semicolons that are outside any dollar-quoted block.
+    """
+    statements: list[str] = []
+    buf = ""
+    i = 0
+    length = len(sql)
+    while i < length:
+        ch = sql[i]
+        if ch == "$":
+            # Look for the closing $ of a dollar-quote tag (e.g. ``$tag$``).
+            end_tag = sql.find("$", i + 1)
+            if end_tag != -1:
+                tag = sql[i : end_tag + 1]
+                close = sql.find(tag, end_tag + 1)
+                if close != -1:
+                    # Consume the entire dollar-quoted block verbatim.
+                    buf += sql[i : close + len(tag)]
+                    i = close + len(tag)
+                    continue
+        if ch == ";":
+            stmt = buf.strip()
+            if stmt:
+                statements.append(stmt)
+            buf = ""
+        else:
+            buf += ch
+        i += 1
+    # Handle a trailing statement with no closing semicolon.
+    if buf.strip():
+        statements.append(buf.strip())
+    return statements
+
+
 async def reset_schema() -> None:
     """Create all tables from the schema.sql file.
 
@@ -70,8 +109,9 @@ async def reset_schema() -> None:
         schema_path = find_schema_path()
     schema_sql = schema_path.read_text()
 
-    # split on semicolon and remove empty statements
-    statements = [stmt.strip() for stmt in schema_sql.split(";") if stmt.strip()]
+    # Split on semicolons while respecting dollar-quoted PL/pgSQL blocks
+    # (e.g. $$ ... $$ bodies used in trigger functions).
+    statements = _split_sql_statements(schema_sql)
 
     async with engine.begin() as conn:
         for stmt in statements:
