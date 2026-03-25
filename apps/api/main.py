@@ -981,6 +981,105 @@ async def get_feature_trajectory(
 
 
 # ---------------------------------------------------------------------------
+# Curator Dashboard endpoints
+# ---------------------------------------------------------------------------
+
+# Ontology keys that are expected to be filled in for a "complete" study.
+# The completeness score is the fraction of these keys that are present and
+# non-null in the study's ``ontology`` JSONB column.
+_ONTOLOGY_EXPECTED_KEYS: frozenset = frozenset(
+    {"ncbi_taxon_id", "disease", "tissue", "cell_type"}
+)
+
+
+def _ontology_completeness(ontology: Optional[dict]) -> float:
+    """Return a completeness score in [0.0, 1.0] for the given ontology dict."""
+    if not ontology:
+        return 0.0
+    present = sum(
+        1 for k in _ONTOLOGY_EXPECTED_KEYS if k in ontology and ontology[k] is not None
+    )
+    return round(present / len(_ONTOLOGY_EXPECTED_KEYS), 2)
+
+
+@app.get("/admin/curation", response_model=Dict[str, Any])
+async def get_curation_dashboard(
+    session: AsyncSession = Depends(get_session),
+):
+    """Return all ingested studies with per-dataset QA/QC status and ontology
+    completeness scores for the curator dashboard.
+
+    Each row includes the study's active (non-archived, non-deleted) datasets
+    and a computed ``ontology_completeness`` score that reflects how many of the
+    expected ontology keys (``ncbi_taxon_id``, ``disease``, ``tissue``,
+    ``cell_type``) are present and non-null.
+    """
+    stmt = (
+        select(models.Study)
+        .where(models.Study.is_deleted.is_(False))
+        .order_by(asc(models.Study.id))
+        .options(selectinload(models.Study.datasets))
+    )
+    result = await session.execute(stmt)
+    studies = result.scalars().all()
+
+    rows = []
+    for study in studies:
+        active_datasets = [d for d in study.datasets if not d.is_deleted]
+        rows.append(
+            schemas.StudyCurationRow(
+                id=study.id,
+                name=study.name,
+                description=study.description,
+                ontology=study.ontology,
+                accessions=study.accessions,
+                created_at=study.created_at,
+                datasets=[
+                    schemas.DatasetCurationInfo.model_validate(d)
+                    for d in active_datasets
+                ],
+                ontology_completeness=_ontology_completeness(study.ontology),
+            ).model_dump()
+        )
+
+    return {"data": rows}
+
+
+@app.patch("/admin/studies/{study_id}/ontology", response_model=Dict[str, Any])
+async def update_study_ontology(
+    study_id: int,
+    body: schemas.OntologyUpdateRequest,
+    session: AsyncSession = Depends(get_session),
+):
+    """Replace the ontology JSONB for a study and return the updated record.
+
+    This endpoint is used by the curator dashboard to correct ontology tags
+    (e.g., updating a MONDO disease code or adding a missing tissue term).
+    The entire ``ontology`` object is replaced; partial updates are not
+    supported to keep the semantics simple and auditable.
+    """
+    stmt = select(models.Study).where(
+        models.Study.id == study_id,
+        models.Study.is_deleted.is_(False),
+    )
+    result = await session.execute(stmt)
+    study = result.scalar_one_or_none()
+    if study is None:
+        raise HTTPException(status_code=404, detail="Study not found")
+
+    study.ontology = body.ontology
+    study.updated_at = datetime.utcnow()
+    await session.commit()
+    await session.refresh(study)
+
+    return schemas.OntologyUpdateResponse(
+        id=study.id,
+        ontology=study.ontology,
+        ontology_completeness=_ontology_completeness(study.ontology),
+    ).model_dump()
+
+
+# ---------------------------------------------------------------------------
 # Audit log endpoint
 # ---------------------------------------------------------------------------
 

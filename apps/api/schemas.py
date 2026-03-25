@@ -252,3 +252,58 @@ class FeatureTrajectoryResponse(BaseModel):
     feature_name: str
     total_datasets: int
     results: List[StudyTrajectory]
+
+
+# ---------------------------------------------------------------------------
+# Curator Dashboard schemas
+# ---------------------------------------------------------------------------
+
+
+class DatasetCurationInfo(BaseModel):
+    """Lightweight dataset record used in the curator dashboard.
+
+    Includes QC status and metrics so curators can assess data quality at a
+    glance without navigating to individual dataset detail pages.
+    """
+
+    id: int
+    name: str
+    modality: str
+    status: Optional[str] = None
+    version: int = 1
+    version_tag: str = "v1"
+    is_archived: bool = False
+    dataset_qc_metrics: Optional[Dict[str, Any]] = None
+
+    model_config = {"from_attributes": True}
+
+
+class StudyCurationRow(BaseModel):
+    """Per-study row returned by the curator dashboard endpoint.
+
+    ``ontology_completeness`` is a server-computed score in [0.0, 1.0] that
+    reflects how many of the expected ontology keys are present and non-null.
+    """
+
+    id: int
+    name: str
+    description: Optional[str] = None
+    ontology: Optional[Dict[str, Any]] = None
+    accessions: Optional[Dict[str, Any]] = None
+    created_at: Optional[datetime] = None
+    datasets: List[DatasetCurationInfo] = []
+    ontology_completeness: float = 0.0
+
+
+class OntologyUpdateRequest(BaseModel):
+    """Request body for patching a study's ontology JSONB column."""
+
+    ontology: Dict[str, Any]
+
+
+class OntologyUpdateResponse(BaseModel):
+    """Response returned after a successful ontology patch."""
+
+    id: int
+    ontology: Optional[Dict[str, Any]] = None
+    ontology_completeness: float = 0.0
