@@ -1562,3 +1562,119 @@ async def test_feature_trajectory_ambiguous_measurement_type_returns_400(
     )
     traj = study_result["datasets"][0]["trajectory"]
     assert traj[0]["mean_value"] == pytest.approx(100.0)
+
+
+# ---------------------------------------------------------------------------
+# GET /search/autocomplete tests
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_autocomplete_missing_q(client: AsyncClient):
+    """Omitting the required `q` parameter should return 422."""
+    resp = await client.get("/search/autocomplete")
+    assert resp.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_autocomplete_no_matches(client: AsyncClient):
+    """Returns empty lists when nothing matches the query."""
+    resp = await client.get("/search/autocomplete?q=xyzzy_no_match_999")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["features"] == []
+    assert body["ontology_terms"] == []
+
+
+@pytest.mark.asyncio
+async def test_autocomplete_feature_match(client: AsyncClient, db_session: AsyncSession):
+    """Feature names matching the partial query are returned."""
+    from datetime import datetime
+
+    study = models.Study(
+        name="Autocomplete Study",
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    db_session.add(study)
+    await db_session.flush()
+
+    dataset = models.Dataset(
+        study_id=study.id,
+        name="AC Dataset",
+        modality="rna_seq",
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    db_session.add(dataset)
+    await db_session.flush()
+
+    db_session.add(models.Feature(dataset_id=dataset.id, name="TP53", feature_type="gene"))
+    db_session.add(models.Feature(dataset_id=dataset.id, name="TPXX_OTHER", feature_type="gene"))
+    await db_session.commit()
+
+    resp = await client.get("/search/autocomplete?q=tp5")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert "TP53" in body["features"]
+    # TPXX_OTHER does not match "tp5"
+    assert "TPXX_OTHER" not in body["features"]
+
+
+@pytest.mark.asyncio
+async def test_autocomplete_excludes_deleted_study(client: AsyncClient, db_session: AsyncSession):
+    """Features from deleted studies must not appear in autocomplete results."""
+    from datetime import datetime
+
+    study = models.Study(
+        name="Deleted AC Study",
+        is_deleted=True,
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    db_session.add(study)
+    await db_session.flush()
+
+    dataset = models.Dataset(
+        study_id=study.id,
+        name="Del AC Dataset",
+        modality="rna_seq",
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    db_session.add(dataset)
+    await db_session.flush()
+
+    db_session.add(models.Feature(
+        dataset_id=dataset.id,
+        name="DELETED_STUDY_GENE_UNIQUE",
+        feature_type="gene",
+    ))
+    await db_session.commit()
+
+    resp = await client.get("/search/autocomplete?q=DELETED_STUDY_GENE_UNIQUE")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert "DELETED_STUDY_GENE_UNIQUE" not in body["features"]
+
+
+@pytest.mark.asyncio
+async def test_autocomplete_ontology_disease_match(client: AsyncClient, db_session: AsyncSession):
+    """Ontology disease values matching the query appear in ontology_terms."""
+    from datetime import datetime
+
+    study = models.Study(
+        name="Disease Autocomplete Study",
+        ontology={"disease": "colorectal cancer", "organism_name": "Homo sapiens"},
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    db_session.add(study)
+    await db_session.commit()
+
+    resp = await client.get("/search/autocomplete?q=colorec")
+    assert resp.status_code == 200
+    body = resp.json()
+    ont_values = [t["value"] for t in body["ontology_terms"]]
+    assert "colorectal cancer" in ont_values
+    keys = [t["key"] for t in body["ontology_terms"] if t["value"] == "colorectal cancer"]
+    assert "disease" in keys
