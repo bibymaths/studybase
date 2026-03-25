@@ -56,6 +56,10 @@ class Dataset(DatasetBase):
     updated_at: Optional[datetime] = None
     is_deleted: bool = False
     status: Optional[str] = None
+    version: int = 1
+    version_tag: str = "v1"
+    is_archived: bool = False
+    previous_version_id: Optional[int] = None
 
     model_config = {"from_attributes": True}
 

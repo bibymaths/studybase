@@ -85,6 +85,10 @@ class Dataset(Base):
     created_at = Column(DateTime)
     updated_at = Column(DateTime)
     is_deleted = Column(Boolean, nullable=False, default=False)
+    version = Column(Integer, nullable=False, default=1)
+    version_tag = Column(Text, nullable=False, default="v1")
+    is_archived = Column(Boolean, nullable=False, default=False)
+    previous_version_id = Column(_FK_TYPE, ForeignKey("datasets.id", ondelete="SET NULL"))
 
     study = relationship("Study", back_populates="datasets")
     samples = relationship("Sample", back_populates="dataset")

@@ -270,3 +270,232 @@ async def test_dataset_matrix_with_data(client: AsyncClient, db_session: AsyncSe
     assert body["summary"]["n_measurements"] == 1
     assert body["rows"][0]["feature_name"] == "Gene1"
     assert body["rows"][0]["values"][0] == pytest.approx(42.5)
+
+
+# ---------------------------------------------------------------------------
+# Dataset versioning tests
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_list_datasets_excludes_archived_by_default(client: AsyncClient, db_session: AsyncSession):
+    """list_datasets must not return archived datasets unless explicitly requested."""
+    from datetime import datetime
+
+    study = models.Study(name="Versioning Study", created_at=datetime.utcnow(), updated_at=datetime.utcnow())
+    db_session.add(study)
+    await db_session.flush()
+
+    archived = models.Dataset(
+        study_id=study.id, name="Archived DS", modality="rna_seq",
+        version=1, version_tag="v1", is_archived=True,
+        created_at=datetime.utcnow(), updated_at=datetime.utcnow(),
+    )
+    latest = models.Dataset(
+        study_id=study.id, name="Latest DS", modality="rna_seq",
+        version=2, version_tag="v2", is_archived=False,
+        created_at=datetime.utcnow(), updated_at=datetime.utcnow(),
+    )
+    db_session.add_all([archived, latest])
+    await db_session.commit()
+
+    resp = await client.get("/datasets")
+    assert resp.status_code == 200
+    names = [d["name"] for d in resp.json()["data"]]
+    assert "Latest DS" in names
+    assert "Archived DS" not in names
+
+
+@pytest.mark.asyncio
+async def test_list_datasets_include_archived(client: AsyncClient, db_session: AsyncSession):
+    """include_archived=true returns both archived and non-archived datasets."""
+    from datetime import datetime
+
+    study = models.Study(name="Arch All Study", created_at=datetime.utcnow(), updated_at=datetime.utcnow())
+    db_session.add(study)
+    await db_session.flush()
+
+    archived = models.Dataset(
+        study_id=study.id, name="Arch All Archived", modality="ptm",
+        version=1, version_tag="v1", is_archived=True,
+        created_at=datetime.utcnow(), updated_at=datetime.utcnow(),
+    )
+    active = models.Dataset(
+        study_id=study.id, name="Arch All Active", modality="ptm",
+        version=2, version_tag="v2", is_archived=False,
+        created_at=datetime.utcnow(), updated_at=datetime.utcnow(),
+    )
+    db_session.add_all([archived, active])
+    await db_session.commit()
+
+    resp = await client.get("/datasets?include_archived=true")
+    assert resp.status_code == 200
+    names = [d["name"] for d in resp.json()["data"]]
+    assert "Arch All Archived" in names
+    assert "Arch All Active" in names
+
+
+@pytest.mark.asyncio
+async def test_list_datasets_filter_by_version_tag(client: AsyncClient, db_session: AsyncSession):
+    """version_tag query param returns datasets with that tag including archived ones."""
+    from datetime import datetime
+
+    study = models.Study(name="Tag Study", created_at=datetime.utcnow(), updated_at=datetime.utcnow())
+    db_session.add(study)
+    await db_session.flush()
+
+    v1 = models.Dataset(
+        study_id=study.id, name="Tag DS", modality="time_series",
+        version=1, version_tag="v1", is_archived=True,
+        created_at=datetime.utcnow(), updated_at=datetime.utcnow(),
+    )
+    v2 = models.Dataset(
+        study_id=study.id, name="Tag DS", modality="time_series",
+        version=2, version_tag="v2", is_archived=False,
+        created_at=datetime.utcnow(), updated_at=datetime.utcnow(),
+    )
+    db_session.add_all([v1, v2])
+    await db_session.commit()
+
+    resp = await client.get("/datasets?version_tag=v1")
+    assert resp.status_code == 200
+    data = resp.json()["data"]
+    assert any(d["version_tag"] == "v1" for d in data)
+    assert all(d["version_tag"] == "v1" for d in data if d["name"] == "Tag DS")
+
+
+@pytest.mark.asyncio
+async def test_create_new_version_increments_version_and_archives_old(
+    client: AsyncClient, db_session: AsyncSession
+):
+    """POST /datasets/{id}/new-version creates v2, marks v1 archived, inherits metadata."""
+    from datetime import datetime
+
+    study = models.Study(name="Version Up Study", created_at=datetime.utcnow(), updated_at=datetime.utcnow())
+    db_session.add(study)
+    await db_session.flush()
+
+    ds = models.Dataset(
+        study_id=study.id, name="Versioned DS", description="original",
+        modality="rna_seq", time_unit="hours",
+        version=1, version_tag="v1", is_archived=False,
+        created_at=datetime.utcnow(), updated_at=datetime.utcnow(),
+    )
+    db_session.add(ds)
+    await db_session.commit()
+
+    resp = await client.post(f"/datasets/{ds.id}/new-version")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["version"] == 2
+    assert body["version_tag"] == "v2"
+    assert body["is_archived"] is False
+    assert body["previous_version_id"] == ds.id
+    assert body["name"] == "Versioned DS"
+    assert body["description"] == "original"
+    assert body["modality"] == "rna_seq"
+    assert body["time_unit"] == "hours"
+
+    # Old version must now be archived.
+    await db_session.refresh(ds)
+    assert ds.is_archived is True
+
+
+@pytest.mark.asyncio
+async def test_create_new_version_not_found(client: AsyncClient):
+    """POST /datasets/{id}/new-version returns 404 for unknown dataset."""
+    resp = await client.post("/datasets/999999/new-version")
+    assert resp.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_create_new_version_already_archived(client: AsyncClient, db_session: AsyncSession):
+    """POST /datasets/{id}/new-version returns 404 when dataset is already archived."""
+    from datetime import datetime
+
+    study = models.Study(name="Already Arch Study", created_at=datetime.utcnow(), updated_at=datetime.utcnow())
+    db_session.add(study)
+    await db_session.flush()
+
+    ds = models.Dataset(
+        study_id=study.id, name="Already Archived DS", modality="ptm",
+        version=1, version_tag="v1", is_archived=True,
+        created_at=datetime.utcnow(), updated_at=datetime.utcnow(),
+    )
+    db_session.add(ds)
+    await db_session.commit()
+
+    resp = await client.post(f"/datasets/{ds.id}/new-version")
+    assert resp.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_list_dataset_versions(client: AsyncClient, db_session: AsyncSession):
+    """GET /datasets/{id}/versions returns all versions in the lineage."""
+    from datetime import datetime
+
+    study = models.Study(name="Versions List Study", created_at=datetime.utcnow(), updated_at=datetime.utcnow())
+    db_session.add(study)
+    await db_session.flush()
+
+    v1 = models.Dataset(
+        study_id=study.id, name="Chain DS", modality="rna_seq",
+        version=1, version_tag="v1", is_archived=True,
+        created_at=datetime.utcnow(), updated_at=datetime.utcnow(),
+    )
+    db_session.add(v1)
+    await db_session.flush()
+
+    v2 = models.Dataset(
+        study_id=study.id, name="Chain DS", modality="rna_seq",
+        version=2, version_tag="v2", is_archived=False,
+        previous_version_id=v1.id,
+        created_at=datetime.utcnow(), updated_at=datetime.utcnow(),
+    )
+    db_session.add(v2)
+    await db_session.commit()
+
+    # Query versions from the latest.
+    resp = await client.get(f"/datasets/{v2.id}/versions")
+    assert resp.status_code == 200
+    versions = resp.json()["data"]
+    assert len(versions) == 2
+    assert versions[0]["version_tag"] == "v1"
+    assert versions[1]["version_tag"] == "v2"
+
+    # Query versions from the archived v1 gives the same result.
+    resp2 = await client.get(f"/datasets/{v1.id}/versions")
+    assert resp2.status_code == 200
+    versions2 = resp2.json()["data"]
+    assert len(versions2) == 2
+
+
+@pytest.mark.asyncio
+async def test_dataset_schema_includes_versioning_fields(client: AsyncClient, db_session: AsyncSession):
+    """Dataset list and detail responses include version, version_tag, is_archived fields."""
+    from datetime import datetime
+
+    study = models.Study(name="Schema Fields Study", created_at=datetime.utcnow(), updated_at=datetime.utcnow())
+    db_session.add(study)
+    await db_session.flush()
+
+    ds = models.Dataset(
+        study_id=study.id, name="Schema Fields DS", modality="ptm",
+        version=1, version_tag="v1", is_archived=False,
+        created_at=datetime.utcnow(), updated_at=datetime.utcnow(),
+    )
+    db_session.add(ds)
+    await db_session.commit()
+
+    resp = await client.get("/datasets")
+    assert resp.status_code == 200
+    item = next(d for d in resp.json()["data"] if d["name"] == "Schema Fields DS")
+    assert item["version"] == 1
+    assert item["version_tag"] == "v1"
+    assert item["is_archived"] is False
+
+    resp2 = await client.get(f"/datasets/{ds.id}")
+    assert resp2.status_code == 200
+    body = resp2.json()
+    assert body["version"] == 1
+    assert body["version_tag"] == "v1"
+    assert body["is_archived"] is False

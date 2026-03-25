@@ -42,7 +42,11 @@ CREATE TABLE IF NOT EXISTS datasets (
     dataset_qc_metrics  JSONB,
     created_at          TIMESTAMPTZ DEFAULT now(),
     updated_at          TIMESTAMPTZ DEFAULT now(),
-    is_deleted          BOOLEAN NOT NULL DEFAULT FALSE
+    is_deleted          BOOLEAN NOT NULL DEFAULT FALSE,
+    version             INTEGER NOT NULL DEFAULT 1,
+    version_tag         TEXT NOT NULL DEFAULT 'v1',
+    is_archived         BOOLEAN NOT NULL DEFAULT FALSE,
+    previous_version_id BIGINT REFERENCES datasets(id) ON DELETE SET NULL
 );
 
 CREATE TABLE IF NOT EXISTS timepoints (
