@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start"
+    "start": "next start",
+    "lint": "next lint"
   },
   "dependencies": {
     "@bioinfo/ui": "file:../../packages/ui",
@@ -25,6 +26,8 @@
     "@types/node": "25.5.0",
     "@types/react": "19.2.14",
     "@types/react-plotly.js": "^2.6.4",
+    "eslint": "^8.57.0",
+    "eslint-config-next": "14.1.0",
     "typescript": "^5.2.2"
   }
 }
