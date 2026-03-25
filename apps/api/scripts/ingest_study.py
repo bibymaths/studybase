@@ -1,0 +1,467 @@
+"""
+Defensive study ingestion pipeline.
+
+Usage::
+
+    python ingest_study.py /path/to/study_directory
+
+The directory must contain a ``study_manifest.json`` file that conforms to
+:class:`manifest_schema.StudyManifest`. The script validates the manifest,
+checks that all declared physical files exist, validates the matrix CSV
+structure with pandas, then inserts the study data into PostgreSQL inside a
+single atomic transaction.
+
+Exit codes:
+  0 - success
+  1 - validation or I/O error
+  2 - database error
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import sys
+import time
+import traceback
+from pathlib import Path
+
+import pandas as pd
+from pydantic import ValidationError
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+# Allow running from the scripts/ subdirectory or directly from apps/api/
+_API_DIR = Path(__file__).resolve().parent.parent
+if str(_API_DIR) not in sys.path:
+    sys.path.insert(0, str(_API_DIR))
+
+import models  # noqa: E402
+from manifest_schema import StudyManifest  # noqa: E402
+
+# ---------------------------------------------------------------------------
+# Logging setup
+# ---------------------------------------------------------------------------
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    datefmt="%Y-%m-%dT%H:%M:%S",
+)
+logger = logging.getLogger("ingest_study")
+
+
+# ---------------------------------------------------------------------------
+# Helper: read database URL from environment
+# ---------------------------------------------------------------------------
+
+def _get_database_url() -> str:
+    url = os.environ.get("DATABASE_URL")
+    if not url:
+        raise RuntimeError(
+            "DATABASE_URL environment variable is not set. "
+            "Example: postgresql+asyncpg://user:pass@host/db"
+        )
+    return url
+
+
+# ---------------------------------------------------------------------------
+# Pre-ingestion validation helpers
+# ---------------------------------------------------------------------------
+
+def validate_manifest(study_dir: Path) -> StudyManifest:
+    """Parse and validate study_manifest.json against the Pydantic schema."""
+    manifest_path = study_dir / "study_manifest.json"
+    if not manifest_path.exists():
+        raise FileNotFoundError(
+            f"study_manifest.json not found in '{study_dir}'"
+        )
+
+    logger.info("Validating manifest: %s", manifest_path)
+    raw = json.loads(manifest_path.read_text(encoding="utf-8"))
+    try:
+        manifest = StudyManifest.model_validate(raw)
+    except ValidationError as exc:
+        logger.critical("Manifest validation failed:\n%s", exc)
+        raise
+
+    logger.info("Manifest valid: study='%s', %d dataset(s)", manifest.study_name, len(manifest.datasets))
+    return manifest
+
+
+def assert_physical_files_exist(study_dir: Path, manifest: StudyManifest) -> None:
+    """Assert that every declared file resource actually exists on disk."""
+    missing: list[str] = []
+    for fr in manifest.file_resources:
+        p = study_dir / fr.filename
+        if not p.exists():
+            missing.append(str(p))
+
+    if missing:
+        msg = "The following declared files are missing on disk:\n" + "\n".join(
+            f"  - {m}" for m in missing
+        )
+        logger.error(msg)
+        raise FileNotFoundError(msg)
+
+    logger.info("All %d declared file(s) verified on disk.", len(manifest.file_resources))
+
+
+def validate_matrix_csv(matrix_path: Path) -> pd.DataFrame:
+    """
+    Load and validate a matrix CSV file.
+
+    Expected format: rows = features, columns = sample names (first column is
+    the feature identifier). Enforces:
+    - No duplicate feature (row) identifiers
+    - No duplicate sample (column) names
+    - All measurement values are valid floats (NaN is allowed and will be
+      skipped during insertion)
+    """
+    logger.info("Validating matrix CSV: %s", matrix_path)
+    df = pd.read_csv(matrix_path, index_col=0)
+
+    # Duplicate feature check
+    if df.index.duplicated().any():
+        dups = df.index[df.index.duplicated()].tolist()
+        raise ValueError(
+            f"Matrix '{matrix_path.name}' contains duplicate feature rows: {dups}"
+        )
+
+    # Duplicate sample column check
+    if df.columns.duplicated().any():
+        dups = df.columns[df.columns.duplicated()].tolist()
+        raise ValueError(
+            f"Matrix '{matrix_path.name}' contains duplicate sample columns: {dups}"
+        )
+
+    # Enforce all values are numeric (coerce then check)
+    numeric_df = df.apply(pd.to_numeric, errors="coerce")
+    non_numeric_mask = df.notna() & numeric_df.isna()
+    if non_numeric_mask.any().any():
+        bad_cells = [
+            f"row='{r}', col='{c}'"
+            for r in df.index
+            for c in df.columns
+            if non_numeric_mask.loc[r, c]
+        ][:10]  # report first 10 offenders
+        raise ValueError(
+            f"Matrix '{matrix_path.name}' contains non-float values: {bad_cells}"
+        )
+
+    n_nan = int(numeric_df.isna().sum().sum())
+    logger.info(
+        "Matrix OK: %d features × %d samples, %d NaN values will be skipped.",
+        len(df.index),
+        len(df.columns),
+        n_nan,
+    )
+    return numeric_df
+
+
+# ---------------------------------------------------------------------------
+# Database insertion
+# ---------------------------------------------------------------------------
+
+async def ingest_study(study_dir: Path, manifest: StudyManifest, session: AsyncSession) -> dict:
+    """
+    Insert a single study (and all its datasets) into the database.
+
+    The entire operation runs inside one transaction; any failure triggers an
+    explicit rollback to prevent partial state.
+
+    Returns a summary dict with counts of inserted rows.
+    """
+    summary: dict = {
+        "study_name": manifest.study_name,
+        "datasets": [],
+        "total_features": 0,
+        "total_samples": 0,
+        "total_measurements": 0,
+    }
+
+    try:
+        # ------------------------------------------------------------------
+        # Insert Study
+        # ------------------------------------------------------------------
+        logger.info("Inserting study: '%s'", manifest.study_name)
+        study_row = models.Study(
+            name=manifest.study_name,
+            description=manifest.description,
+            publication=(
+                manifest.publication.model_dump(exclude_none=True)
+                if manifest.publication
+                else None
+            ),
+            ontology=manifest.ontology.model_dump(exclude_none=True),
+            accessions=(
+                manifest.accessions.model_dump(exclude_none=True)
+                if manifest.accessions
+                else None
+            ),
+        )
+        session.add(study_row)
+        await session.flush()
+        logger.info("Study inserted with id=%s", study_row.id)
+
+        # ------------------------------------------------------------------
+        # Register file resources
+        # ------------------------------------------------------------------
+        file_id_by_name: dict[str, int] = {}
+        for fr in manifest.file_resources:
+            file_path = study_dir / fr.filename
+            size_bytes = file_path.stat().st_size if file_path.exists() else None
+            file_row = models.File(
+                dataset_id=None,
+                path=str(file_path.resolve()),
+                file_type=fr.file_type,
+                size_bytes=size_bytes,
+                description=fr.description,
+            )
+            session.add(file_row)
+            await session.flush()
+            file_id_by_name[fr.filename] = file_row.id
+        logger.info("Registered %d file resource(s).", len(file_id_by_name))
+
+        # ------------------------------------------------------------------
+        # Process each dataset
+        # ------------------------------------------------------------------
+        for ds_manifest in manifest.datasets:
+            ds_summary = await _ingest_dataset(
+                study_dir=study_dir,
+                study_id=study_row.id,
+                ds_manifest=ds_manifest,
+                session=session,
+                file_id_by_name=file_id_by_name,
+            )
+            summary["datasets"].append(ds_summary)
+            summary["total_features"] += ds_summary["n_features"]
+            summary["total_samples"] += ds_summary["n_samples"]
+            summary["total_measurements"] += ds_summary["n_measurements"]
+
+        await session.commit()
+        logger.info("Transaction committed successfully.")
+
+    except Exception:
+        logger.error("Error during ingestion – rolling back transaction:\n%s", traceback.format_exc())
+        await session.rollback()
+        raise
+
+    return summary
+
+
+async def _ingest_dataset(
+    study_dir: Path,
+    study_id: int,
+    ds_manifest,
+    session: AsyncSession,
+    file_id_by_name: dict[str, int],
+) -> dict:
+    """Insert a single dataset and return per-dataset counts."""
+    logger.info("Processing dataset '%s' (modality=%s)", ds_manifest.name, ds_manifest.modality)
+
+    # Insert Dataset row
+    dataset_row = models.Dataset(
+        study_id=study_id,
+        name=ds_manifest.name,
+        description=ds_manifest.description,
+        modality=ds_manifest.modality,
+        time_unit=ds_manifest.time_unit,
+    )
+    session.add(dataset_row)
+    await session.flush()
+    logger.info("Dataset inserted with id=%s", dataset_row.id)
+
+    # Update the file record to link it to this dataset
+    matrix_file_id = file_id_by_name.get(ds_manifest.matrix_file)
+    if matrix_file_id is not None:
+        await session.execute(
+            text("UPDATE files SET dataset_id = :did WHERE id = :fid"),
+            {"did": dataset_row.id, "fid": matrix_file_id},
+        )
+
+    # Validate matrix CSV
+    matrix_path = study_dir / ds_manifest.matrix_file
+    matrix_df = validate_matrix_csv(matrix_path)
+
+    sample_names: list[str] = list(matrix_df.columns)
+    feature_names: list[str] = list(matrix_df.index)
+
+    # ------------------------------------------------------------------
+    # Insert Samples (bulk)
+    # ------------------------------------------------------------------
+    sample_rows = [
+        models.Sample(
+            dataset_id=dataset_row.id,
+            name=name,
+        )
+        for name in sample_names
+    ]
+    session.add_all(sample_rows)
+    await session.flush()
+
+    sample_id_map: dict[str, int] = {
+        s.name: s.id for s in sample_rows
+    }
+    logger.info("Inserted %d sample(s) for dataset '%s'.", len(sample_rows), ds_manifest.name)
+
+    # ------------------------------------------------------------------
+    # Insert Features (bulk)
+    # ------------------------------------------------------------------
+    feature_type = _infer_feature_type(ds_manifest.modality)
+    feature_rows = [
+        models.Feature(
+            dataset_id=dataset_row.id,
+            name=name,
+            feature_type=feature_type,
+        )
+        for name in feature_names
+    ]
+    session.add_all(feature_rows)
+    await session.flush()
+
+    feature_id_map: dict[str, int] = {
+        f.name: f.id for f in feature_rows
+    }
+    logger.info("Inserted %d feature(s) for dataset '%s'.", len(feature_rows), ds_manifest.name)
+
+    # ------------------------------------------------------------------
+    # Insert Measurements (bulk, skip NaN)
+    # ------------------------------------------------------------------
+    # Use pandas stack() for a vectorized, memory-efficient extraction of
+    # all non-NaN (feature, sample, value) triples.
+    stacked = matrix_df.stack(future_stack=True)  # MultiIndex: (feature, sample)
+    stacked = stacked.dropna()
+
+    measurement_objects: list[models.Measurement] = []
+    for (feat_name, sample_name), val in stacked.items():
+        feat_id = feature_id_map.get(feat_name)
+        s_id = sample_id_map.get(sample_name)
+        if feat_id is None or s_id is None:
+            continue
+        measurement_objects.append(
+            models.Measurement(
+                sample_id=s_id,
+                feature_id=feat_id,
+                value=float(val),
+            )
+        )
+
+    # Bulk insert in chunks to avoid very large single flushes
+    _CHUNK = 5000
+    for i in range(0, len(measurement_objects), _CHUNK):
+        chunk = measurement_objects[i : i + _CHUNK]
+        session.add_all(chunk)
+        await session.flush()
+
+    n_measurements = len(measurement_objects)
+    logger.info(
+        "Inserted %d measurement(s) for dataset '%s'.",
+        n_measurements,
+        ds_manifest.name,
+    )
+
+    return {
+        "name": ds_manifest.name,
+        "modality": ds_manifest.modality,
+        "n_samples": len(sample_rows),
+        "n_features": len(feature_rows),
+        "n_measurements": n_measurements,
+    }
+
+
+def _infer_feature_type(modality: str) -> str:
+    """Map dataset modality to the appropriate feature_type value."""
+    return {
+        "rna_seq": "gene",
+        "ptm": "ptm_site",
+        "time_series": "custom",
+    }.get(modality, "custom")
+
+
+# ---------------------------------------------------------------------------
+# Entry point
+# ---------------------------------------------------------------------------
+
+async def main(study_dir_str: str) -> None:
+    study_dir = Path(study_dir_str).resolve()
+    if not study_dir.is_dir():
+        logger.critical("Study directory does not exist: %s", study_dir)
+        sys.exit(1)
+
+    start_time = time.monotonic()
+    logger.info("=== Study Ingestion Pipeline starting ===")
+    logger.info("Study directory: %s", study_dir)
+
+    # Step 1: Validate manifest
+    try:
+        manifest = validate_manifest(study_dir)
+    except (FileNotFoundError, ValidationError) as exc:
+        logger.critical("Pre-ingestion manifest validation failed: %s", exc)
+        sys.exit(1)
+
+    # Step 2: Assert physical files exist
+    try:
+        assert_physical_files_exist(study_dir, manifest)
+    except FileNotFoundError as exc:
+        logger.critical("Physical file assertion failed: %s", exc)
+        sys.exit(1)
+
+    # Step 3: Validate all matrix CSVs up-front (fail fast before any DB write)
+    for ds in manifest.datasets:
+        matrix_path = study_dir / ds.matrix_file
+        try:
+            validate_matrix_csv(matrix_path)
+        except (ValueError, Exception) as exc:
+            logger.critical("Matrix validation failed for '%s': %s", ds.matrix_file, exc)
+            sys.exit(1)
+
+    # Step 4: Connect to database and run transaction
+    try:
+        db_url = _get_database_url()
+    except RuntimeError as exc:
+        logger.critical("%s", exc)
+        sys.exit(2)
+
+    engine = create_async_engine(db_url, echo=False)
+    maker = async_sessionmaker(bind=engine, expire_on_commit=False, class_=AsyncSession)
+
+    try:
+        async with maker() as session:
+            summary = await ingest_study(study_dir, manifest, session)
+    except Exception as exc:
+        logger.critical("Ingestion aborted due to database error: %s", exc)
+        await engine.dispose()
+        sys.exit(2)
+    finally:
+        await engine.dispose()
+
+    elapsed = time.monotonic() - start_time
+
+    # Final summary report
+    logger.info("=== Ingestion Summary ===")
+    logger.info("Study        : %s", summary["study_name"])
+    logger.info("Elapsed time : %.2f seconds", elapsed)
+    logger.info("Datasets     : %d", len(summary["datasets"]))
+    logger.info("Total samples: %d", summary["total_samples"])
+    logger.info("Total features: %d", summary["total_features"])
+    logger.info("Total measurements: %d", summary["total_measurements"])
+    for ds in summary["datasets"]:
+        logger.info(
+            "  [%s] modality=%s  samples=%d  features=%d  measurements=%d",
+            ds["name"],
+            ds["modality"],
+            ds["n_samples"],
+            ds["n_features"],
+            ds["n_measurements"],
+        )
+    logger.info("=== Ingestion complete ===")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        print(f"Usage: python {Path(__file__).name} <study_directory>", file=sys.stderr)
+        sys.exit(1)
+
+    asyncio.run(main(sys.argv[1]))

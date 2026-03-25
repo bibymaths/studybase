@@ -1,10 +1,9 @@
 """
 FastAPI application entry point.
 
-This module wires up the API endpoints, dependency injection and
-background job execution. Endpoints implement cursor‑based pagination
-and simple filtering to expose the relational data stored in
-PostgreSQL. Sequence alignment jobs are processed asynchronously.
+This module wires up the API endpoints and dependency injection.
+Endpoints implement cursor-based pagination and simple filtering to
+expose the relational data stored in PostgreSQL.
 """
 from __future__ import annotations
 
@@ -13,13 +12,12 @@ from typing import Optional, List, Dict, Any
 
 from pathlib import Path
 from fastapi.responses import FileResponse
-from fastapi import FastAPI, Depends, HTTPException, Query, BackgroundTasks
+from fastapi import FastAPI, Depends, HTTPException, Query
 from sqlalchemy import select, and_, asc
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from collections import defaultdict
 
-import jobs
 import models
 import schemas
 from database import get_session
@@ -274,56 +272,6 @@ async def get_dataset_matrix(
         },
     }
 
-@app.post("/jobs", response_model=schemas.Job)
-async def create_job(
-        job_req: schemas.JobCreate,
-        background_tasks: BackgroundTasks,
-        session: AsyncSession = Depends(get_session),
-):
-    if job_req.job_type not in {"global_alignment", "local_alignment", "lcs"}:
-        raise HTTPException(status_code=400, detail="Invalid job_type")
-
-    job = await jobs.enqueue_alignment_job(
-        session=session,
-        background_tasks=background_tasks,
-        dataset_id=job_req.dataset_id,
-        job_type=job_req.job_type,
-        seq_a=job_req.input_sequence_a,
-        seq_b=job_req.input_sequence_b,
-        params=job_req.params,
-    )
-    await session.refresh(job)
-    return schemas.Job.model_validate(job)
-
-
-@app.get("/jobs/{job_id}", response_model=schemas.JobDetail)
-async def get_job(
-        job_id: int,
-        session: AsyncSession = Depends(get_session),
-):
-    stmt = (
-        select(models.Job)
-        .where(models.Job.id == job_id)
-        .options(selectinload(models.Job.logs))
-    )
-    result = await session.execute(stmt)
-    job = result.scalar_one_or_none()
-
-    if not job:
-        raise HTTPException(status_code=404, detail="Job not found")
-
-    base = schemas.Job.model_validate(job).model_dump()
-    base["logs"] = [
-        {
-            "timestamp": log.log_timestamp,
-            "level": log.level,
-            "message": log.message,
-        }
-        for log in job.logs
-    ]
-
-    return schemas.JobDetail(**base)
-
 @app.get("/files/{file_id}")
 async def get_file(
     file_id: int,
@@ -357,7 +305,7 @@ async def search(
     For demonstration purposes this endpoint performs a simple search on feature
     names and sample names containing the provided term. In a production
     implementation you would want to implement a more robust search using
-    full‑text indices or a search engine.
+    full-text indices or a search engine.
     """
     term: Optional[str] = query.get("term")
     modality: Optional[str] = query.get("modality")

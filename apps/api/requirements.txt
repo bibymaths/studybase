@@ -7,6 +7,7 @@ pydantic-settings
 boto3
 duckdb
 aiofiles
+pandas
 python-dotenv
 # Test dependencies
 pytest
