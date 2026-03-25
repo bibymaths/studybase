@@ -319,7 +319,7 @@ async def list_measurements(
         "next_cursor": next_cursor,
     }
 
-@app.get("/datasets/{dataset_id}/matrix", response_model=Dict[str, Any])
+@app.get("/datasets/{dataset_id}/matrix", response_model=schemas.MatrixResponse)
 async def get_dataset_matrix(
     dataset_id: int,
     limit: int = Query(50, gt=0, le=500, description="Max number of features to return per page"),
@@ -339,6 +339,9 @@ async def get_dataset_matrix(
     Pagination is offset-based over the *feature* axis.  Use the
     ``pagination.next_offset`` field to fetch the next page; it is
     ``null`` when the last page has been reached.
+
+    When ``measurement_type`` is provided, only features that have at
+    least one measurement of that type are counted and returned.
     """
     from sqlalchemy import func as sa_func
 
@@ -365,26 +368,59 @@ async def get_dataset_matrix(
     timepoints = tp_result.scalars().all()
 
     # ------------------------------------------------------------------ #
-    # 3. Total feature count (for pagination metadata)
+    # 3. Total feature count (for pagination metadata).
+    #    When measurement_type is given, count only features that have
+    #    at least one matching measurement so pagination reflects the
+    #    filtered set, not the full feature catalogue.
     # ------------------------------------------------------------------ #
-    count_stmt = select(sa_func.count(models.Feature.id)).where(
-        models.Feature.dataset_id == dataset_id
-    )
-    if feature_ids:
-        count_stmt = count_stmt.where(models.Feature.id.in_(feature_ids))
+    if measurement_type:
+        count_stmt = (
+            select(sa_func.count(sa_func.distinct(models.Measurement.feature_id)))
+            .join(models.Feature, models.Measurement.feature_id == models.Feature.id)
+            .where(
+                models.Feature.dataset_id == dataset_id,
+                models.Measurement.measurement_type == measurement_type,
+                models.Measurement.is_deleted.is_(False),
+            )
+        )
+        if feature_ids:
+            count_stmt = count_stmt.where(models.Feature.id.in_(feature_ids))
+    else:
+        count_stmt = select(sa_func.count(models.Feature.id)).where(
+            models.Feature.dataset_id == dataset_id
+        )
+        if feature_ids:
+            count_stmt = count_stmt.where(models.Feature.id.in_(feature_ids))
     count_result = await session.execute(count_stmt)
     total_features: int = count_result.scalar_one()
 
     # ------------------------------------------------------------------ #
-    # 4. Paginated feature slice
+    # 4. Paginated feature slice.
+    #    When measurement_type is given, restrict to features that have
+    #    at least one measurement of that type.
     # ------------------------------------------------------------------ #
-    feat_stmt = (
-        select(models.Feature)
-        .where(models.Feature.dataset_id == dataset_id)
-        .order_by(models.Feature.id)
-        .offset(offset)
-        .limit(limit)
-    )
+    if measurement_type:
+        feat_stmt = (
+            select(models.Feature)
+            .join(models.Measurement, models.Measurement.feature_id == models.Feature.id)
+            .where(
+                models.Feature.dataset_id == dataset_id,
+                models.Measurement.measurement_type == measurement_type,
+                models.Measurement.is_deleted.is_(False),
+            )
+            .distinct()
+            .order_by(models.Feature.id)
+            .offset(offset)
+            .limit(limit)
+        )
+    else:
+        feat_stmt = (
+            select(models.Feature)
+            .where(models.Feature.dataset_id == dataset_id)
+            .order_by(models.Feature.id)
+            .offset(offset)
+            .limit(limit)
+        )
     if feature_ids:
         feat_stmt = feat_stmt.where(models.Feature.id.in_(feature_ids))
     feat_result = await session.execute(feat_stmt)
@@ -410,7 +446,7 @@ async def get_dataset_matrix(
                 total_features=total_features,
                 next_offset=next_offset,
             ),
-        ).model_dump()
+        )
 
     # ------------------------------------------------------------------ #
     # 6. Measurements for the current feature slice
@@ -461,7 +497,7 @@ async def get_dataset_matrix(
             total_features=total_features,
             next_offset=next_offset,
         ),
-    ).model_dump()
+    )
 
 @app.get("/files/{file_id}")
 async def get_file(

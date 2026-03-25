@@ -431,6 +431,121 @@ async def test_dataset_matrix_sparse_nulls(client: AsyncClient, db_session: Asyn
     assert body["measurements"][s2_idx] is None
 
 
+@pytest.mark.asyncio
+async def test_dataset_matrix_2x2_indexing(client: AsyncClient, db_session: AsyncSession):
+    """2 features × 2 samples – validates measurements[i*n_samples+j] indexing contract."""
+    from datetime import datetime
+
+    study = models.Study(name="2x2 Study", created_at=datetime.utcnow(), updated_at=datetime.utcnow())
+    db_session.add(study)
+    await db_session.flush()
+
+    dataset = models.Dataset(
+        study_id=study.id, name="2x2 Dataset", modality="rna_seq",
+        created_at=datetime.utcnow(), updated_at=datetime.utcnow(),
+    )
+    db_session.add(dataset)
+    await db_session.flush()
+
+    sa = models.Sample(dataset_id=dataset.id, name="SA", sample_type="rna", meta={},
+                       created_at=datetime.utcnow(), updated_at=datetime.utcnow())
+    sb = models.Sample(dataset_id=dataset.id, name="SB", sample_type="rna", meta={},
+                       created_at=datetime.utcnow(), updated_at=datetime.utcnow())
+    db_session.add_all([sa, sb])
+    await db_session.flush()
+
+    fa = models.Feature(dataset_id=dataset.id, name="GA", feature_type="gene")
+    fb = models.Feature(dataset_id=dataset.id, name="GB", feature_type="gene")
+    db_session.add_all([fa, fb])
+    await db_session.flush()
+
+    # Full 2×2 grid with distinct values so we can verify exact placement.
+    # GA × SA = 1.0,  GA × SB = 2.0
+    # GB × SA = 3.0,  GB × SB = 4.0
+    db_session.add(models.Measurement(sample_id=sa.id, feature_id=fa.id, value=1.0, created_at=datetime.utcnow()))
+    db_session.add(models.Measurement(sample_id=sb.id, feature_id=fa.id, value=2.0, created_at=datetime.utcnow()))
+    db_session.add(models.Measurement(sample_id=sa.id, feature_id=fb.id, value=3.0, created_at=datetime.utcnow()))
+    db_session.add(models.Measurement(sample_id=sb.id, feature_id=fb.id, value=4.0, created_at=datetime.utcnow()))
+    await db_session.commit()
+
+    resp = await client.get(f"/datasets/{dataset.id}/matrix")
+    assert resp.status_code == 200
+    body = resp.json()
+
+    features = body["features"]
+    samples = body["samples"]
+    meas = body["measurements"]
+
+    assert len(features) == 2
+    assert len(samples) == 2
+    # 2 features × 2 samples → 4 entries in feature-major order
+    assert len(meas) == 4
+
+    fi = {f["name"]: i for i, f in enumerate(features)}
+    si = {s["name"]: i for i, s in enumerate(samples)}
+    n_samples = len(samples)
+
+    def get_measurement(feature_name: str, sample_name: str):
+        return meas[fi[feature_name] * n_samples + si[sample_name]]
+
+    assert get_measurement("GA", "SA") == pytest.approx(1.0)
+    assert get_measurement("GA", "SB") == pytest.approx(2.0)
+    assert get_measurement("GB", "SA") == pytest.approx(3.0)
+    assert get_measurement("GB", "SB") == pytest.approx(4.0)
+
+
+@pytest.mark.asyncio
+async def test_dataset_matrix_measurement_type_filters_features(
+    client: AsyncClient, db_session: AsyncSession
+):
+    """measurement_type filters feature count and feature slice, not just measurements."""
+    from datetime import datetime
+
+    study = models.Study(name="MT Filter Study", created_at=datetime.utcnow(), updated_at=datetime.utcnow())
+    db_session.add(study)
+    await db_session.flush()
+
+    dataset = models.Dataset(
+        study_id=study.id, name="MT Filter Dataset", modality="rna_seq",
+        created_at=datetime.utcnow(), updated_at=datetime.utcnow(),
+    )
+    db_session.add(dataset)
+    await db_session.flush()
+
+    sample = models.Sample(
+        dataset_id=dataset.id, name="SMT", sample_type="rna", meta={},
+        created_at=datetime.utcnow(), updated_at=datetime.utcnow(),
+    )
+    db_session.add(sample)
+    await db_session.flush()
+
+    # fa has only tpm measurements; fb has only count measurements
+    fa = models.Feature(dataset_id=dataset.id, name="GeneTPM", feature_type="gene")
+    fb = models.Feature(dataset_id=dataset.id, name="GeneCnt", feature_type="gene")
+    db_session.add_all([fa, fb])
+    await db_session.flush()
+
+    db_session.add(models.Measurement(
+        sample_id=sample.id, feature_id=fa.id, value=5.5,
+        measurement_type="rna_tpm", created_at=datetime.utcnow(),
+    ))
+    db_session.add(models.Measurement(
+        sample_id=sample.id, feature_id=fb.id, value=100.0,
+        measurement_type="rna_count", created_at=datetime.utcnow(),
+    ))
+    await db_session.commit()
+
+    # Filter by tpm – should return only fa, total_features=1
+    resp = await client.get(f"/datasets/{dataset.id}/matrix?measurement_type=rna_tpm")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["pagination"]["total_features"] == 1
+    assert len(body["features"]) == 1
+    assert body["features"][0]["name"] == "GeneTPM"
+    assert len(body["measurements"]) == 1
+    assert body["measurements"][0] == pytest.approx(5.5)
+
+
 # ---------------------------------------------------------------------------
 # Dataset versioning tests
 # ---------------------------------------------------------------------------
