@@ -17,14 +17,11 @@ import asyncio
 import os
 import random
 from datetime import datetime, timedelta
-from pathlib import Path
 
 from sqlalchemy import text
 
 import models
-from config import get_settings
 from database import get_engine, get_sessionmaker
-from jobs import needleman_wunsch, smith_waterman, longest_common_subsequence
 
 from pathlib import Path
 
@@ -283,66 +280,6 @@ async def seed_data() -> None:
                     created_at=datetime.utcnow(),
                 )
                 session.add(measurement)
-        # Alignment jobs
-        # We'll create two alignment jobs and immediately complete them by running algorithms
-        # Sequence inputs
-        seq_pairs = [
-            (random_dna_sequence(20), random_dna_sequence(22), "global_alignment"),
-            (random_dna_sequence(18), random_dna_sequence(15), "local_alignment"),
-            (random_dna_sequence(25), random_dna_sequence(23), "lcs"),
-        ]
-        settings = get_settings()
-        storage_root = Path(settings.storage_dir) / "jobs"
-        storage_root.mkdir(parents=True, exist_ok=True)
-        for seq_a, seq_b, job_type in seq_pairs:
-            job = models.Job(
-                dataset_id=rnaseq_dataset.id,
-                job_type=job_type,
-                status="completed",
-                created_at=datetime.utcnow(),
-                started_at=datetime.utcnow(),
-                completed_at=datetime.utcnow(),
-            )
-            session.add(job)
-            await session.flush()
-            # Run alignment synchronously
-            if job_type == "global_alignment":
-                align_a, align_b, score = needleman_wunsch(seq_a, seq_b)
-                result_text = (
-                    f"Global alignment score: {score}\nSeqA: {align_a}\nSeqB: {align_b}\n"
-                )
-            elif job_type == "local_alignment":
-                align_a, align_b, score = smith_waterman(seq_a, seq_b)
-                result_text = (
-                    f"Local alignment score: {score}\nSeqA: {align_a}\nSeqB: {align_b}\n"
-                )
-            else:
-                lcs, length = longest_common_subsequence(seq_a, seq_b)
-                result_text = (
-                    f"Longest common subsequence length: {length}\nLCS: {lcs}\n"
-                )
-            filename = f"job_{job.id}_result.txt"
-            file_path = storage_root / filename
-            file_path.write_text(result_text)
-            file_record = models.File(
-                dataset_id=rnaseq_dataset.id,
-                path=str(file_path),
-                file_type="text/plain",
-                size_bytes=len(result_text.encode("utf-8")),
-                created_at=datetime.utcnow(),
-                description=f"Result for job {job.id}",
-            )
-            session.add(file_record)
-            await session.flush()
-            job.result_file_id = file_record.id
-            log_entry = models.JobLog(
-                job_id=job.id,
-                log_timestamp=datetime.utcnow(),
-                level="info",
-                message="Job completed during seeding",
-            )
-            session.add(log_entry)
-        # Commit all changes
         await session.commit()
 
 
