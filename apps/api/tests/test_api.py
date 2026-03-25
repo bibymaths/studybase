@@ -58,6 +58,73 @@ async def test_list_datasets_empty(client: AsyncClient):
 
 
 @pytest.mark.asyncio
+async def test_list_datasets_no_qc_metrics(client: AsyncClient, db_session: AsyncSession):
+    """List endpoint must NOT include dataset_qc_metrics to keep responses lean."""
+    from datetime import datetime
+
+    study = models.Study(name="QC List Study", created_at=datetime.utcnow(), updated_at=datetime.utcnow())
+    db_session.add(study)
+    await db_session.flush()
+
+    dataset = models.Dataset(
+        study_id=study.id,
+        name="QC List Dataset",
+        modality="time_series",
+        status="ok",
+        dataset_qc_metrics={"sparsity_pct": 5.0},
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    db_session.add(dataset)
+    await db_session.commit()
+
+    resp = await client.get("/datasets")
+    assert resp.status_code == 200
+    items = resp.json()["data"]
+    item = next(d for d in items if d["name"] == "QC List Dataset")
+    assert "status" in item
+    assert item["status"] == "ok"
+    assert "dataset_qc_metrics" not in item
+
+
+@pytest.mark.asyncio
+async def test_get_dataset_detail_includes_qc_metrics(client: AsyncClient, db_session: AsyncSession):
+    """Detail endpoint MUST include dataset_qc_metrics and all fields."""
+    from datetime import datetime
+
+    study = models.Study(name="QC Detail Study", created_at=datetime.utcnow(), updated_at=datetime.utcnow())
+    db_session.add(study)
+    await db_session.flush()
+
+    qc = {"sparsity_pct": 12.5, "n_features": 10}
+    dataset = models.Dataset(
+        study_id=study.id,
+        name="QC Detail Dataset",
+        modality="time_series",
+        status="ok",
+        dataset_qc_metrics=qc,
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    db_session.add(dataset)
+    await db_session.commit()
+
+    resp = await client.get(f"/datasets/{dataset.id}")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["id"] == dataset.id
+    assert body["status"] == "ok"
+    assert body["dataset_qc_metrics"] == qc
+
+
+@pytest.mark.asyncio
+async def test_get_dataset_detail_not_found(client: AsyncClient):
+    """Detail endpoint returns 404 for unknown dataset ids."""
+    resp = await client.get("/datasets/999999")
+    assert resp.status_code == 404
+
+
+@pytest.mark.asyncio
 async def test_list_samples_empty(client: AsyncClient):
     resp = await client.get("/samples")
     assert resp.status_code == 200

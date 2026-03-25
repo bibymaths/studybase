@@ -86,6 +86,23 @@ async def list_datasets(
     }
 
 
+@app.get("/datasets/{dataset_id}", response_model=Dict[str, Any])
+async def get_dataset(
+        dataset_id: int,
+        session: AsyncSession = Depends(get_session),
+):
+    """Return a single dataset including its QC metrics."""
+    stmt = select(models.Dataset).where(
+        models.Dataset.id == dataset_id,
+        models.Dataset.is_deleted.is_(False),
+    )
+    result = await session.execute(stmt)
+    dataset = result.scalar_one_or_none()
+    if dataset is None:
+        raise HTTPException(status_code=404, detail="Dataset not found")
+    return schemas.DatasetDetail.model_validate(dataset).model_dump()
+
+
 @app.get("/samples", response_model=Dict[str, Any])
 async def list_samples(
         dataset_id: Optional[int] = Query(None, description="Filter by dataset ID"),

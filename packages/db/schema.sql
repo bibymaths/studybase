@@ -32,15 +32,17 @@ CREATE TABLE IF NOT EXISTS studies (
 );
 
 CREATE TABLE IF NOT EXISTS datasets (
-    id             BIGSERIAL PRIMARY KEY,
-    study_id       BIGINT REFERENCES studies(id) ON DELETE CASCADE,
-    name           TEXT NOT NULL,
-    description    TEXT,
-    modality       TEXT NOT NULL CHECK (modality IN ('rna_seq','ptm','time_series')),
-    time_unit      TEXT,
-    created_at     TIMESTAMPTZ DEFAULT now(),
-    updated_at     TIMESTAMPTZ DEFAULT now(),
-    is_deleted     BOOLEAN NOT NULL DEFAULT FALSE
+    id                  BIGSERIAL PRIMARY KEY,
+    study_id            BIGINT REFERENCES studies(id) ON DELETE CASCADE,
+    name                TEXT NOT NULL,
+    description         TEXT,
+    modality            TEXT NOT NULL CHECK (modality IN ('rna_seq','ptm','time_series')),
+    time_unit           TEXT,
+    status              TEXT CHECK (status IS NULL OR status IN ('ok','requires_curator_review')),
+    dataset_qc_metrics  JSONB,
+    created_at          TIMESTAMPTZ DEFAULT now(),
+    updated_at          TIMESTAMPTZ DEFAULT now(),
+    is_deleted          BOOLEAN NOT NULL DEFAULT FALSE
 );
 
 CREATE TABLE IF NOT EXISTS timepoints (

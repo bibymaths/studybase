@@ -55,6 +55,19 @@ class Dataset(DatasetBase):
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
     is_deleted: bool = False
+    status: Optional[str] = None
+
+    model_config = {"from_attributes": True}
+
+
+class DatasetDetail(Dataset):
+    """Full dataset representation including potentially large QC metrics.
+
+    Use this schema for endpoints where QC information is explicitly requested
+    rather than for list/summary endpoints, to avoid inflating response sizes.
+    """
+
+    dataset_qc_metrics: Optional[Dict[str, Any]] = None
 
     model_config = {"from_attributes": True}
 
