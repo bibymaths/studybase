@@ -1,6 +1,6 @@
 # Terms of Use
 
-**Platform:** BioInfo Research Platform  
+**Platform:** BioMedPlatform  
 **Effective Date:** 2026-03-25  
 **Version:** 1.0
 

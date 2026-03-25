@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # deploy.sh – CI/CD-equivalent deployment script.
-# Pulls the latest main branch, rebuilds Docker images, applies database
-# migrations (via seed.py), and restarts containers in detached mode.
+# Pulls the latest main branch, rebuilds Docker images, waits for the database
+# to be ready, and restarts containers in detached mode.
+# NOTE: seed.py is a local-development seeding tool, NOT a migration script.
+# Replace the schema-init step below with your real migration command when
+# adopting a migration framework (e.g. Alembic).
 set -euo pipefail
 
 # ---------------------------------------------------------------------------
@@ -21,7 +24,9 @@ error() { echo -e "${RED}[ERROR]${NC} $*" >&2; }
 # ---------------------------------------------------------------------------
 COMPOSE_FILE="${COMPOSE_FILE:-infra/docker-compose.yml}"
 GIT_BRANCH="${GIT_BRANCH:-main}"
-API_SERVICE="${API_SERVICE:-api}"
+DB_SERVICE="${DB_SERVICE:-db}"
+DB_USER="${DB_USER:-postgres}"
+DB_NAME="${DB_NAME:-bioinfo}"
 
 # ---------------------------------------------------------------------------
 # Pre-flight checks
@@ -60,13 +65,36 @@ docker compose -f "${COMPOSE_FILE}" up -d
 info "Containers started."
 
 # ---------------------------------------------------------------------------
-# Step 4 – Apply database migrations / re-seed schema
+# Step 4 – Wait for database readiness, then initialise schema (first run only)
 # ---------------------------------------------------------------------------
-info "=== Step 4/5: Applying database migrations ==="
-# Wait briefly for the database to be ready
-sleep 3
-docker compose -f "${COMPOSE_FILE}" exec -T "${API_SERVICE}" \
-  python seed.py && info "Migrations applied." || warn "seed.py returned non-zero (may be a no-op on an existing schema)."
+info "=== Step 4/5: Waiting for the database to be ready ==="
+
+DB_READY_TIMEOUT="${DB_READY_TIMEOUT:-60}"      # seconds to wait
+DB_READY_INTERVAL="${DB_READY_INTERVAL:-3}"     # seconds between retries
+start_time="$(date +%s)"
+
+while true; do
+  if docker compose -f "${COMPOSE_FILE}" exec -T "${DB_SERVICE}" \
+       pg_isready -U "${DB_USER}" -d "${DB_NAME}" &>/dev/null; then
+    info "Database is ready."
+    break
+  fi
+
+  now="$(date +%s)"
+  elapsed=$(( now - start_time ))
+  if (( elapsed >= DB_READY_TIMEOUT )); then
+    error "Database did not become ready within ${DB_READY_TIMEOUT}s. Aborting deployment."
+    exit 1
+  fi
+
+  warn "Database not ready yet; retrying in ${DB_READY_INTERVAL}s (elapsed: ${elapsed}s) …"
+  sleep "${DB_READY_INTERVAL}"
+done
+
+# Schema initialisation: only runs automatically on the very first start because
+# packages/db/schema.sql is mounted under docker-entrypoint-initdb.d.
+# To apply schema changes on an existing database, run your migration tool here.
+info "Schema is managed by docker-entrypoint-initdb.d (first run) or your migration tool."
 
 # ---------------------------------------------------------------------------
 # Step 5 – Health check

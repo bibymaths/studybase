@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # docker_interactive.sh – drop into an interactive shell inside a running container.
+# Falls back from bash to sh for alpine-based images (web/minio) that don't ship bash.
 #
 # Usage:
-#   ./docker_interactive.sh api       → bash shell inside the 'api' container
+#   ./docker_interactive.sh api       → shell inside the 'api' container
 #   ./docker_interactive.sh postgres  → psql shell inside the 'db' container
-#   ./docker_interactive.sh web       → bash shell inside the 'web' container
-#   ./docker_interactive.sh db        → bash shell inside the 'db' container
+#   ./docker_interactive.sh web       → shell inside the 'web' container
+#   ./docker_interactive.sh db        → shell inside the 'db' container
 set -euo pipefail
 
 # ---------------------------------------------------------------------------
@@ -35,11 +36,11 @@ if [[ $# -lt 1 ]]; then
   error "Usage: $0 <service>"
   echo ""
   echo "  Available services:"
-  echo "    api       – bash shell in the FastAPI container"
-  echo "    web       – bash shell in the Next.js container"
-  echo "    db        – bash shell in the PostgreSQL container"
+  echo "    api       – shell in the FastAPI container"
+  echo "    web       – shell in the Next.js container (alpine; uses sh if bash is absent)"
+  echo "    db        – shell in the PostgreSQL container"
   echo "    postgres  – psql prompt in the PostgreSQL container"
-  echo "    minio     – bash shell in the MinIO container"
+  echo "    minio     – shell in the MinIO container (alpine; uses sh if bash is absent)"
   exit 1
 fi
 
@@ -63,15 +64,18 @@ case "${SERVICE}" in
       psql -U "${DB_USER}" -d "${DB_NAME}"
     ;;
   db)
-    info "Opening bash shell in '${DB_SERVICE}' container …"
-    docker compose -f "${COMPOSE_FILE}" exec "${DB_SERVICE}" bash
+    info "Opening shell in '${DB_SERVICE}' container …"
+    docker compose -f "${COMPOSE_FILE}" exec "${DB_SERVICE}" bash || \
+      docker compose -f "${COMPOSE_FILE}" exec "${DB_SERVICE}" sh
     ;;
   api|web|minio)
-    info "Opening bash shell in '${SERVICE}' container …"
-    docker compose -f "${COMPOSE_FILE}" exec "${SERVICE}" bash
+    info "Opening shell in '${SERVICE}' container …"
+    docker compose -f "${COMPOSE_FILE}" exec "${SERVICE}" bash || \
+      docker compose -f "${COMPOSE_FILE}" exec "${SERVICE}" sh
     ;;
   *)
-    warn "Unknown service '${SERVICE}'. Attempting to open bash shell anyway …"
-    docker compose -f "${COMPOSE_FILE}" exec "${SERVICE}" bash
+    warn "Unknown service '${SERVICE}'. Attempting to open shell anyway …"
+    docker compose -f "${COMPOSE_FILE}" exec "${SERVICE}" bash || \
+      docker compose -f "${COMPOSE_FILE}" exec "${SERVICE}" sh
     ;;
 esac
