@@ -202,6 +202,109 @@ ruff check .
 
 ---
 
+## Infrastructure Scripts
+
+A set of production-grade Bash scripts lives in the **repository root** for common Docker Compose operations. All scripts use `#!/usr/bin/env bash`, `set -euo pipefail`, and colour-coded output (green = INFO, yellow = WARN, red = ERROR).
+
+Make all scripts executable after cloning:
+
+```bash
+chmod +x *.sh
+```
+
+### `docker_up.sh` — Start the stack
+
+Builds all images and starts every service in detached mode.
+
+```bash
+./docker_up.sh
+```
+
+### `docker_down.sh` — Stop the stack
+
+Stops and removes containers and networks. **Data volumes are preserved.**
+
+```bash
+./docker_down.sh
+```
+
+### `docker_interactive.sh` — Drop into a container shell
+
+Opens an interactive shell (or `psql` prompt) inside a named service container.
+Falls back from `bash` to `sh` automatically for alpine-based images.
+
+```bash
+./docker_interactive.sh api       # bash/sh inside the FastAPI container
+./docker_interactive.sh web       # bash/sh inside the Next.js container
+./docker_interactive.sh db        # bash/sh inside the PostgreSQL container
+./docker_interactive.sh postgres  # psql prompt inside the PostgreSQL container
+./docker_interactive.sh minio     # bash/sh inside the MinIO container
+```
+
+### `backup.sh` — Database backup
+
+Runs `pg_dump` inside the `db` container and writes a compressed archive to the
+`backups/` directory, tagged with the current UTC timestamp.
+
+```bash
+./backup.sh
+# → backups/backup_20260325T213000Z.sql.gz
+```
+
+Override defaults via environment variables:
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `DB_SERVICE` | `db` | Compose service name for PostgreSQL |
+| `DB_NAME` | `bioinfo` | Database name |
+| `DB_USER` | `postgres` | Database user |
+| `BACKUP_DIR` | `backups` | Directory for backup archives |
+
+### `deploy.sh` — Zero-downtime deployment
+
+Pulls the latest `main` branch, rebuilds images, brings the stack up in detached
+mode, and waits for the database to become ready using `pg_isready`.
+
+```bash
+./deploy.sh
+```
+
+> **Note:** `seed.py` is a local-development tool only. For production schema
+> changes, add your migration command (e.g. `alembic upgrade head`) inside
+> `deploy.sh` after the "Step 4" database-readiness loop.
+
+Override defaults via environment variables:
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `GIT_BRANCH` | `main` | Branch to pull before deploying |
+| `DB_READY_TIMEOUT` | `60` | Seconds to wait for DB readiness |
+| `DB_READY_INTERVAL` | `3` | Seconds between `pg_isready` retries |
+
+### `docker_update.sh` — Force-rebuild with latest base images
+
+Stops the stack, force-pulls all upstream base images (`postgres:14`,
+`node:20-alpine`, `python:3.11-slim`, `minio/minio`), and rebuilds every service
+image with `--no-cache --pull`.
+
+```bash
+./docker_update.sh
+```
+
+### `docker_purge.sh` — ⚠ Destroy all data (DANGER)
+
+Runs `docker compose down -v --remove-orphans`, permanently deleting all data
+volumes (PostgreSQL, MinIO, API storage). **This is irreversible.**
+
+The script will not proceed until you type **`I UNDERSTAND`** at the prompt.
+Any other input aborts immediately without making any changes.
+
+```bash
+./docker_purge.sh
+```
+
+---
+
 ## Environment Variables
 
 ### Backend (`apps/api`)
