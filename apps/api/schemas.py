@@ -8,9 +8,9 @@ without breaking clients.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Optional, List
+from typing import Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 
 class StudyBase(BaseModel):
@@ -22,6 +22,9 @@ class Study(StudyBase):
     id: int
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
+    publication: Optional[dict] = None
+    ontology: Optional[dict] = None
+    accessions: Optional[dict] = None
     model_config = {"from_attributes": True}
 
 
@@ -34,6 +37,7 @@ class DatasetBase(BaseModel):
 class Dataset(DatasetBase):
     id: int
     study_id: Optional[int] = None
+    time_unit: Optional[str] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
 
@@ -92,29 +96,3 @@ class Measurement(BaseModel):
     created_at: Optional[datetime] = None
 
     model_config = {"from_attributes": True}
-
-
-class JobCreate(BaseModel):
-    dataset_id: Optional[int] = None
-    job_type: str = Field(..., description="Type of alignment job: global_alignment, local_alignment, or lcs")
-    input_sequence_a: str
-    input_sequence_b: str
-    params: Optional[dict[str, str]] = None
-
-
-class Job(BaseModel):
-    id: int
-    dataset_id: Optional[int]
-    job_type: str
-    status: str
-    created_at: Optional[datetime] = None
-    started_at: Optional[datetime] = None
-    completed_at: Optional[datetime] = None
-    result_file_id: Optional[int] = None
-    error_message: Optional[str] = None
-
-    model_config = {"from_attributes": True}
-
-
-class JobDetail(Job):
-    logs: Optional[List[dict]] = None

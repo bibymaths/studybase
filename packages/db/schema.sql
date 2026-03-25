@@ -4,6 +4,9 @@ CREATE TABLE IF NOT EXISTS studies (
     id             BIGSERIAL PRIMARY KEY,
     name           TEXT NOT NULL,
     description    TEXT,
+    publication    JSONB,
+    ontology       JSONB,
+    accessions     JSONB,
     created_at     TIMESTAMPTZ DEFAULT now(),
     updated_at     TIMESTAMPTZ DEFAULT now()
 );
@@ -13,7 +16,8 @@ CREATE TABLE IF NOT EXISTS datasets (
     study_id       BIGINT REFERENCES studies(id) ON DELETE CASCADE,
     name           TEXT NOT NULL,
     description    TEXT,
-    modality       TEXT NOT NULL CHECK (modality IN ('rna_seq','ptm','time_series','alignment')),
+    modality       TEXT NOT NULL CHECK (modality IN ('rna_seq','ptm','time_series')),
+    time_unit      TEXT,
     created_at     TIMESTAMPTZ DEFAULT now(),
     updated_at     TIMESTAMPTZ DEFAULT now()
 );
@@ -96,7 +100,7 @@ CREATE TABLE IF NOT EXISTS files (
 CREATE TABLE IF NOT EXISTS provenance (
     id             BIGSERIAL PRIMARY KEY,
     dataset_id     BIGINT REFERENCES datasets(id) ON DELETE CASCADE,
-    entity_type    TEXT NOT NULL CHECK (entity_type IN ('sample','feature','measurement','file','job')),
+    entity_type    TEXT NOT NULL CHECK (entity_type IN ('sample','feature','measurement','file')),
     entity_id      BIGINT NOT NULL,
     description    TEXT,
     details        JSONB,
@@ -172,49 +176,6 @@ CREATE TABLE IF NOT EXISTS ptm_measurements (
     ptm_feature_id BIGINT NOT NULL REFERENCES ptm_sites(feature_id) ON DELETE CASCADE,
     intensity      DOUBLE PRECISION NOT NULL,
     log2ratio      DOUBLE PRECISION
-);
-
-CREATE TABLE IF NOT EXISTS jobs (
-    id             BIGSERIAL PRIMARY KEY,
-    dataset_id     BIGINT REFERENCES datasets(id) ON DELETE SET NULL,
-    job_type       TEXT NOT NULL CHECK (job_type IN ('global_alignment','local_alignment','lcs')),
-    status         TEXT NOT NULL CHECK (status IN ('queued','running','completed','failed')),
-    created_at     TIMESTAMPTZ DEFAULT now(),
-    started_at     TIMESTAMPTZ,
-    completed_at   TIMESTAMPTZ,
-    result_file_id BIGINT,
-    error_message  TEXT,
-    CONSTRAINT fk_jobs_result_file
-        FOREIGN KEY (result_file_id)
-        REFERENCES files(id)
-        ON DELETE SET NULL
-);
-
-CREATE TABLE IF NOT EXISTS job_inputs (
-    id             BIGSERIAL PRIMARY KEY,
-    job_id         BIGINT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
-    file_id        BIGINT NOT NULL REFERENCES files(id) ON DELETE CASCADE
-);
-
-CREATE TABLE IF NOT EXISTS job_outputs (
-    id             BIGSERIAL PRIMARY KEY,
-    job_id         BIGINT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
-    file_id        BIGINT NOT NULL REFERENCES files(id) ON DELETE CASCADE
-);
-
-CREATE TABLE IF NOT EXISTS job_params (
-    id             BIGSERIAL PRIMARY KEY,
-    job_id         BIGINT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
-    param_key      TEXT NOT NULL,
-    param_value    TEXT
-);
-
-CREATE TABLE IF NOT EXISTS job_logs (
-    id             BIGSERIAL PRIMARY KEY,
-    job_id         BIGINT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
-    log_timestamp  TIMESTAMPTZ DEFAULT now(),
-    level          TEXT,
-    message        TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_samples_dataset ON samples (dataset_id);

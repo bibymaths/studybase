@@ -20,6 +20,7 @@ from sqlalchemy import (
     JSON,
     DateTime,
 )
+from sqlalchemy.dialects.postgresql import JSONB as _PG_JSONB
 from sqlalchemy.orm import relationship
 
 from database import Base
@@ -28,6 +29,9 @@ from database import Base
 _PK_TYPE = BigInteger().with_variant(Integer, "sqlite")
 _FK_TYPE = BigInteger().with_variant(Integer, "sqlite")
 
+# Use JSONB on PostgreSQL (better indexing/operators), fall back to JSON on SQLite.
+_JSONB = _PG_JSONB().with_variant(JSON(), "sqlite")
+
 
 class Study(Base):
     __tablename__ = "studies"
@@ -35,6 +39,9 @@ class Study(Base):
     id = Column(_PK_TYPE, primary_key=True, autoincrement=True, index=True)
     name = Column(Text, nullable=False)
     description = Column(Text)
+    publication = Column(_JSONB)
+    ontology = Column(_JSONB)
+    accessions = Column(_JSONB)
     created_at = Column(DateTime)
     updated_at = Column(DateTime)
 
@@ -49,6 +56,7 @@ class Dataset(Base):
     name = Column(Text, nullable=False)
     description = Column(Text)
     modality = Column(String, nullable=False)
+    time_unit = Column(Text)
     created_at = Column(DateTime)
     updated_at = Column(DateTime)
 
@@ -56,7 +64,6 @@ class Dataset(Base):
     samples = relationship("Sample", back_populates="dataset")
     features = relationship("Feature", back_populates="dataset")
     files = relationship("File", back_populates="dataset")
-    jobs = relationship("Job", back_populates="dataset")
 
 
 class Timepoint(Base):
@@ -104,7 +111,7 @@ class Feature(Base):
     dataset = relationship("Dataset", back_populates="features")
     measurements = relationship("Measurement", back_populates="feature")
 
-    # One‑to‑one relationships to specialised feature tables
+    # One-to-one relationships to specialised feature tables
     gene = relationship("GeneFeature", uselist=False, back_populates="feature")
     protein = relationship("Protein", uselist=False, back_populates="feature")
     peptide = relationship("Peptide", uselist=False, back_populates="feature")
@@ -143,78 +150,9 @@ class File(Base):
 
     dataset = relationship("Dataset", back_populates="files")
     sample = relationship("Sample", back_populates="files")
-    jobs_result = relationship("Job", back_populates="result_file", uselist=False)
-    job_inputs = relationship("JobInput", back_populates="file")
-    job_outputs = relationship("JobOutput", back_populates="file")
 
 
-class Job(Base):
-    __tablename__ = "jobs"
-
-    id = Column(_PK_TYPE, primary_key=True, autoincrement=True, index=True)
-    dataset_id = Column(_FK_TYPE, ForeignKey("datasets.id", ondelete="SET NULL"))
-    job_type = Column(String, nullable=False)
-    status = Column(String, nullable=False)
-    created_at = Column(DateTime)
-    started_at = Column(DateTime)
-    completed_at = Column(DateTime)
-    result_file_id = Column(_FK_TYPE, ForeignKey("files.id", ondelete="SET NULL"))
-    error_message = Column(Text)
-
-    dataset = relationship("Dataset", back_populates="jobs")
-    result_file = relationship("File", back_populates="jobs_result")
-    inputs = relationship("JobInput", back_populates="job")
-    outputs = relationship("JobOutput", back_populates="job")
-    params = relationship("JobParam", back_populates="job")
-    logs = relationship("JobLog", back_populates="job")
-
-
-class JobInput(Base):
-    __tablename__ = "job_inputs"
-
-    id = Column(_PK_TYPE, primary_key=True, autoincrement=True, index=True)
-    job_id = Column(_FK_TYPE, ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False)
-    file_id = Column(_FK_TYPE, ForeignKey("files.id", ondelete="CASCADE"), nullable=False)
-
-    job = relationship("Job", back_populates="inputs")
-    file = relationship("File", back_populates="job_inputs")
-
-
-class JobOutput(Base):
-    __tablename__ = "job_outputs"
-
-    id = Column(_PK_TYPE, primary_key=True, autoincrement=True, index=True)
-    job_id = Column(_FK_TYPE, ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False)
-    file_id = Column(_FK_TYPE, ForeignKey("files.id", ondelete="CASCADE"), nullable=False)
-
-    job = relationship("Job", back_populates="outputs")
-    file = relationship("File", back_populates="job_outputs")
-
-
-class JobParam(Base):
-    __tablename__ = "job_params"
-
-    id = Column(_PK_TYPE, primary_key=True, autoincrement=True, index=True)
-    job_id = Column(_FK_TYPE, ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False)
-    param_key = Column(Text, nullable=False)
-    param_value = Column(Text)
-
-    job = relationship("Job", back_populates="params")
-
-
-class JobLog(Base):
-    __tablename__ = "job_logs"
-
-    id = Column(_PK_TYPE, primary_key=True, autoincrement=True, index=True)
-    job_id = Column(_FK_TYPE, ForeignKey("jobs.id", ondelete="CASCADE"), nullable=False)
-    log_timestamp = Column(DateTime)
-    level = Column(Text)
-    message = Column(Text)
-
-    job = relationship("Job", back_populates="logs")
-
-
-# RNA‑seq specific models
+# RNA-seq specific models
 class GeneFeature(Base):
     __tablename__ = "gene_features"
 

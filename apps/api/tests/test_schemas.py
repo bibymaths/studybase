@@ -52,49 +52,6 @@ class TestSampleSchema:
         assert s.timepoint.label == "T0"
 
 
-class TestJobSchema:
-    def test_job_no_logs(self):
-        """Base Job schema must not include a logs field."""
-        j = schemas.Job(id=1, dataset_id=None, job_type="global_alignment", status="queued")
-        assert not hasattr(j, "logs") or not j.model_fields.get("logs")
-
-    def test_job_create(self):
-        jc = schemas.JobCreate(
-            job_type="global_alignment",
-            input_sequence_a="ACGT",
-            input_sequence_b="TGCA",
-        )
-        assert jc.job_type == "global_alignment"
-        assert jc.dataset_id is None
-
-    def test_job_detail_has_logs(self):
-        jd = schemas.JobDetail(
-            id=1,
-            dataset_id=None,
-            job_type="lcs",
-            status="completed",
-            logs=[{"timestamp": datetime.utcnow(), "level": "info", "message": "done"}],
-        )
-        assert jd.logs is not None
-        assert len(jd.logs) == 1
-
-    def test_from_attributes(self):
-        class OrmJob:
-            id = 1
-            dataset_id = None
-            job_type = "lcs"
-            status = "queued"
-            created_at = None
-            started_at = None
-            completed_at = None
-            result_file_id = None
-            error_message = None
-
-        j = schemas.Job.model_validate(OrmJob(), from_attributes=True)
-        assert j.id == 1
-        assert j.status == "queued"
-
-
 class TestMeasurementSchema:
     def test_basic(self):
         m = schemas.Measurement(

@@ -5,8 +5,6 @@ These tests spin up the full FastAPI application with a mock async SQLite
 session, allowing endpoint behaviour to be verified without a running
 PostgreSQL instance.
 """
-from unittest.mock import AsyncMock, patch
-
 import pytest
 from httpx import AsyncClient
 
@@ -78,66 +76,6 @@ async def test_list_measurements_empty(client: AsyncClient):
     resp = await client.get("/measurements")
     assert resp.status_code == 200
     assert "data" in resp.json()
-
-
-@pytest.mark.asyncio
-async def test_create_job_invalid_type(client: AsyncClient):
-    resp = await client.post(
-        "/jobs",
-        json={
-            "job_type": "invalid_type",
-            "input_sequence_a": "ACGT",
-            "input_sequence_b": "TGCA",
-        },
-    )
-    assert resp.status_code == 400
-
-
-@pytest.mark.asyncio
-async def test_create_job_valid(client: AsyncClient):
-    # Patch the background job runner so it does not attempt a real DB connection.
-    with patch("jobs.run_alignment_job", new_callable=AsyncMock):
-        resp = await client.post(
-            "/jobs",
-            json={
-                "job_type": "lcs",
-                "input_sequence_a": "ACGT",
-                "input_sequence_b": "TGCA",
-            },
-        )
-    assert resp.status_code == 200
-    body = resp.json()
-    assert "id" in body
-    assert body["job_type"] == "lcs"
-    assert body["status"] == "queued"
-    # logs field must NOT be in the basic Job response
-    assert body.get("logs") is None
-
-
-@pytest.mark.asyncio
-async def test_get_job_not_found(client: AsyncClient):
-    resp = await client.get("/jobs/99999")
-    assert resp.status_code == 404
-
-
-@pytest.mark.asyncio
-async def test_get_job_detail(client: AsyncClient, db_session: AsyncSession):
-    from datetime import datetime
-
-    job = models.Job(
-        job_type="global_alignment",
-        status="completed",
-        created_at=datetime.utcnow(),
-    )
-    db_session.add(job)
-    await db_session.commit()
-
-    resp = await client.get(f"/jobs/{job.id}")
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["id"] == job.id
-    assert body["status"] == "completed"
-    assert "logs" in body
 
 
 @pytest.mark.asyncio
