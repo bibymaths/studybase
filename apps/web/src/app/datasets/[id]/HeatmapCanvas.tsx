@@ -136,6 +136,11 @@ export default function HeatmapCanvas({ datasetId }: HeatmapCanvasProps) {
   // ── Fetch-state refs (stable across renders, safe in rAF callbacks) ────────
   const loadingRef = useRef(false);
   const nextOffsetRef = useRef<number | null>(null);
+  /** Pending rAF handle; used to coalesce scroll-driven repaints. */
+  const rafIdRef = useRef<number>(0);
+  /** Cached global min/max of all loaded measurements; updated incrementally. */
+  const gMinRef = useRef<number>(Infinity);
+  const gMaxRef = useRef<number>(-Infinity);
 
   // ── Canvas drawing ─────────────────────────────────────────────────────────
   const drawCanvas = useCallback(() => {
@@ -157,14 +162,9 @@ export default function HeatmapCanvas({ datasetId }: HeatmapCanvasProps) {
     const H = canvas.height;
 
     // ── Compute global min / max for colour normalisation ──────────────────
-    let gMin = Infinity;
-    let gMax = -Infinity;
-    for (const v of meas) {
-      if (v !== null) {
-        if (v < gMin) gMin = v;
-        if (v > gMax) gMax = v;
-      }
-    }
+    // Read from refs – updated incrementally in fetchPage, O(1) here.
+    let gMin = gMinRef.current;
+    let gMax = gMaxRef.current;
     if (!isFinite(gMin)) { gMin = 0; gMax = 1; }
     const range = gMax - gMin || 1;
 
@@ -235,9 +235,6 @@ export default function HeatmapCanvas({ datasetId }: HeatmapCanvasProps) {
       ctx.fillText(sLabel, 0, 0);
       ctx.restore();
     }
-
-    // Update legend bounds (fires a lightweight React state update)
-    setLegendBounds({ min: gMin, max: gMax });
   }, []); // no deps – reads only from refs
 
   // ── Data fetching ──────────────────────────────────────────────────────────
@@ -272,17 +269,33 @@ export default function HeatmapCanvas({ datasetId }: HeatmapCanvasProps) {
           setNSamples(data.samples.length);
           setInitialized(true);
         } else {
-          // Subsequent pages: append to existing buffers
-          featuresRef.current = [...featuresRef.current, ...data.features];
-          measRef.current = [...measRef.current, ...data.measurements];
+          // Subsequent pages: append to existing buffers in-place to avoid
+          // O(n²) array copying on every page.
+          for (const f of data.features) featuresRef.current.push(f);
+          for (const v of data.measurements) measRef.current.push(v);
+        }
+
+        // Incrementally update global min/max – O(page_size), not O(total).
+        let boundsChanged = false;
+        for (const v of data.measurements) {
+          if (v !== null) {
+            if (v < gMinRef.current) { gMinRef.current = v; boundsChanged = true; }
+            if (v > gMaxRef.current) { gMaxRef.current = v; boundsChanged = true; }
+          }
+        }
+        if (boundsChanged || offset === 0) {
+          const safeMin = isFinite(gMinRef.current) ? gMinRef.current : 0;
+          const safeMax = isFinite(gMaxRef.current) ? gMaxRef.current : 1;
+          setLegendBounds({ min: safeMin, max: safeMax });
         }
 
         setLoadedCount(featuresRef.current.length);
         setTotalFeatures(data.pagination.total_features);
         nextOffsetRef.current = data.pagination.next_offset;
 
-        // Repaint with new data
-        requestAnimationFrame(drawCanvas);
+        // Repaint with new data (coalesced via rafIdRef)
+        cancelAnimationFrame(rafIdRef.current);
+        rafIdRef.current = requestAnimationFrame(drawCanvas);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Unknown error');
       } finally {
@@ -300,6 +313,9 @@ export default function HeatmapCanvas({ datasetId }: HeatmapCanvasProps) {
     measRef.current = [];
     loadingRef.current = false;
     nextOffsetRef.current = null;
+    gMinRef.current = Infinity;
+    gMaxRef.current = -Infinity;
+    cancelAnimationFrame(rafIdRef.current);
     setInitialized(false);
     setNSamples(0);
     setLoadedCount(0);
@@ -310,7 +326,9 @@ export default function HeatmapCanvas({ datasetId }: HeatmapCanvasProps) {
 
   // ── Scroll handler: repaint + progressive prefetch ─────────────────────────
   const handleScroll = useCallback(() => {
-    requestAnimationFrame(drawCanvas);
+    // Coalesce rapid scroll events – only one rAF draw per frame.
+    cancelAnimationFrame(rafIdRef.current);
+    rafIdRef.current = requestAnimationFrame(drawCanvas);
 
     const container = containerRef.current;
     if (!container) return;
@@ -383,6 +401,18 @@ export default function HeatmapCanvas({ datasetId }: HeatmapCanvasProps) {
   }, [initialized]);
 
   // ── CSV export (loaded features only) ─────────────────────────────────────
+
+  /**
+   * Wraps a CSV field in double-quotes if it contains a comma, double-quote,
+   * or newline.  Any embedded double-quotes are escaped as `""`.
+   */
+  function csvEscape(value: string): string {
+    if (/[",\r\n]/.test(value)) {
+      return `"${value.replace(/"/g, '""')}"`;
+    }
+    return value;
+  }
+
   const handleExportCsv = useCallback(() => {
     const features = featuresRef.current;
     const samples = samplesRef.current;
@@ -390,14 +420,15 @@ export default function HeatmapCanvas({ datasetId }: HeatmapCanvasProps) {
     if (!features.length || !samples.length) return;
 
     const nSamp = samples.length;
-    const header = ['feature', ...samples.map((s) => s.name)].join(',');
+    const header = ['feature', ...samples.map((s) => s.name)].map(csvEscape).join(',');
     const rows = features.map((f, i) => {
       const vals = meas
         .slice(i * nSamp, (i + 1) * nSamp)
         .map((v) => (v === null ? '' : String(v)));
-      return [f.name, ...vals].join(',');
+      return [csvEscape(f.name), ...vals].join(',');
     });
-    const csv = [header, ...rows].join('\n');
+    // Use CRLF line endings for maximum spreadsheet compatibility.
+    const csv = [header, ...rows].join('\r\n');
 
     const blob = new Blob([csv], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
@@ -405,7 +436,8 @@ export default function HeatmapCanvas({ datasetId }: HeatmapCanvasProps) {
     anchor.href = url;
     anchor.download = `matrix_dataset_${datasetId}.csv`;
     anchor.click();
-    URL.revokeObjectURL(url);
+    // Defer revocation by one tick so the browser has time to begin the download.
+    setTimeout(() => URL.revokeObjectURL(url), 0);
   }, [datasetId]);
 
   // ── Derived layout values ──────────────────────────────────────────────────
@@ -502,7 +534,7 @@ export default function HeatmapCanvas({ datasetId }: HeatmapCanvasProps) {
               ref={canvasRef}
               width={canvasWidth}
               height={VIEW_H}
-              style={{ position: 'sticky', top: 0, left: 0, display: 'block' }}
+              style={{ position: 'sticky', top: 0, display: 'block' }}
               onMouseMove={handleMouseMove}
               onMouseLeave={handleMouseLeave}
             />
