@@ -1,5 +1,6 @@
 'use client';
 import MatrixClient from './MatrixClient';
+import TimeSeriesChart from './TimeSeriesChart';
 
 import { DataTable, RecordTabs, MatrixView } from '@bioinfo/ui';
 import type { ColumnDef } from '@tanstack/react-table';
@@ -59,6 +60,10 @@ export default function DatasetDetailClient({
           {
             label: 'Matrix',
             content: <MatrixClient datasetId={datasetId} />
+          },
+          {
+            label: 'Chart',
+            content: <TimeSeriesChart datasetId={datasetId} />,
           },
         ]}
       />
