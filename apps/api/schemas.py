@@ -42,6 +42,23 @@ class Study(StudyBase):
     model_config = {"from_attributes": True}
 
 
+class StudySummary(BaseModel):
+    """Lightweight study representation returned by the GET /search endpoint.
+
+    Only exposes fields relevant to discovery; heavy fields such as
+    ``publication`` and ``is_deleted`` are omitted to keep responses lean.
+    """
+
+    id: int
+    name: str
+    description: Optional[str] = None
+    ontology: Optional[Dict[str, Any]] = None
+    accessions: Optional[Dict[str, Any]] = None
+    created_at: Optional[datetime] = None
+
+    model_config = {"from_attributes": True}
+
+
 class DatasetBase(BaseModel):
     name: str
     description: Optional[str] = None
