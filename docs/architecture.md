@@ -46,7 +46,7 @@ All tables live in the single PostgreSQL database defined in `packages/db/schema
 | Table | Purpose |
 |---|---|
 | `studies` | Top-level study record with ontology, accession links, and FTS vector |
-| `datasets` | Versioned dataset per study; supports modalities: `rna_seq`, `proteomics`, `ptm`, `time_series` |
+| `datasets` | Versioned dataset per study; supports modalities: `rna_seq`, `ptm`, `time_series` |
 | `samples` | Individual biological samples, optionally linked to a timepoint |
 | `features` | Named analyte (gene, protein, peptide, PTM site) measured in a dataset |
 | `measurements` | Scalar `value` linking a sample × feature × timepoint triple |
@@ -78,7 +78,7 @@ A GIN index (`idx_studies_fts`) enables sub-millisecond `@@` queries.
 
 1. **Async-first** — Every database call uses `SQLAlchemy` async sessions (`asyncpg` driver on PostgreSQL, `aiosqlite` for tests).
 2. **Schema separation** — ORM models (`models.py`) are never returned directly; Pydantic schemas (`schemas.py`) form the API contract.
-3. **Admin key protection** — Mutating endpoints (`POST /ingest`, `PATCH /admin/…`) require an `Authorization: Bearer <ADMIN_API_KEY>` header validated by the `require_admin_key` FastAPI dependency.
+3. **Admin key protection** — Mutating HTTP endpoints (e.g. `PATCH /admin/…`) require an `Authorization: Bearer <ADMIN_API_KEY>` header validated by the `require_admin_key` FastAPI dependency. Data ingestion is performed via the `apps/api/scripts/ingest_study.py` script, which connects directly to the database and does not use the HTTP API.
 4. **Dialect portability** — Custom SQLAlchemy type variants (`_JSONB`, `_TSVECTOR`, `_PK_TYPE`) ensure the schema and test suite run on both PostgreSQL and SQLite.
 
 ---
@@ -110,7 +110,7 @@ Key frontend components:
 |---|---|
 | Read endpoints | Public (no authentication required) |
 | Admin / curator endpoints | `ADMIN_API_KEY` env var; returns `403` when unset or when the token does not match |
-| GitHub Pages deployment | GitHub Actions OIDC (`permissions: pages: write`) |
+| GitHub Pages deployment | GitHub Actions workflow running `mkdocs gh-deploy`, pushing built site to the `gh-pages` branch with `permissions: contents: write` |
 
 ---
 

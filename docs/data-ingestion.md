@@ -25,24 +25,34 @@ flowchart LR
 pip install -r apps/api/requirements.txt
 ```
 
-Ensure the API server is running and `ADMIN_API_KEY` is set in your environment (or in `apps/api/.env`).
+The ingestion script connects **directly to PostgreSQL** via the `DATABASE_URL` environment variable. The API server does not need to be running for ingestion.
+
+```bash
+export DATABASE_URL="postgresql+asyncpg://user:pass@localhost/biomedplatform"
+```
 
 ---
 
 ## Running the Ingestion Script
 
+Pass the path to a **study directory** that contains `study_manifest.json` as the single positional argument:
+
 ```bash
-python apps/api/scripts/ingest_study.py \
-  --manifest path/to/study_manifest.json \
-  --api-url http://localhost:8000 \
-  --admin-key your_admin_key
+python apps/api/scripts/ingest_study.py /path/to/study_directory
 ```
 
-| Flag | Required | Description |
+The script will:
+
+1. Read and validate `study_manifest.json` against the Pydantic schema.
+2. Verify all declared `file_resources` filenames exist in the study directory.
+3. Validate matrix CSV structure.
+4. Insert all study data in a single atomic database transaction.
+5. Run the QC pipeline on the ingested dataset.
+
+| Argument | Required | Description |
 |---|---|---|
-| `--manifest` | ✅ | Path to the study manifest JSON file |
-| `--api-url` | ✅ | Base URL of the running FastAPI instance |
-| `--admin-key` | ✅ | Value of the `ADMIN_API_KEY` environment variable |
+| `study_directory` | ✅ | Directory containing `study_manifest.json` and all referenced data files |
+| `DATABASE_URL` env var | ✅ | Async PostgreSQL connection string, e.g. `postgresql+asyncpg://user:pass@host/db` |
 
 ---
 
@@ -52,27 +62,33 @@ A complete manifest follows this top-level structure:
 
 ```json
 {
-  "study": { ... },
+  "study_name": "...",
+  "description": "...",
+  "publication": { ... },
+  "ontology": { ... },
+  "accessions": { ... },
+  "file_resources": [ ... ],
   "datasets": [ ... ]
 }
 ```
 
-### `study` block
+### `study_name` and metadata
 
 ```json
 {
-  "name": "Time-course RNA-seq of macrophage activation",
+  "study_name": "Time-course RNA-seq of macrophage activation",
   "description": "LPS-stimulated THP-1 cells sampled at 0h, 4h, 8h, 24h.",
   "publication": {
     "doi": "10.1000/xyz123",
     "title": "Macrophage activation dynamics",
-    "authors": ["Smith J", "Doe A"]
+    "pmid": "12345678",
+    "journal": "Nature",
+    "year": 2024
   },
   "ontology": {
     "ncbi_taxon_id": 9606,
-    "disease": "DOID:0001816",
-    "tissue": "UBERON:0002371",
-    "cell_type": "CL:0000235"
+    "tissue_bto": "BTO:0000567",
+    "disease_mondo": "MONDO:0004979"
   },
   "accessions": {
     "geo": "GSE123456",
@@ -81,8 +97,21 @@ A complete manifest follows this top-level structure:
 }
 ```
 
-!!! warning "Ontology field types"
-    `ncbi_taxon_id` must be an **integer** (e.g., `9606`), not a string.
+!!! warning "Ontology field names and formats"
+    - `ncbi_taxon_id` must be an **integer** (e.g., `9606`), not a string.
+    - `tissue_bto` must match the pattern `BTO:XXXXXXX` (7 digits).
+    - `disease_mondo` must match the pattern `MONDO:XXXXXXX` (7 digits).
+
+### `file_resources` block
+
+All data files associated with the study must be declared here. Filenames must be **relative** to the study directory (not absolute paths):
+
+```json
+"file_resources": [
+  { "filename": "counts_matrix.csv", "file_type": "text/csv" },
+  { "filename": "sample_metadata.csv", "file_type": "text/csv", "checksum_md5": "d41d8cd98f00b204e9800998ecf8427e" }
+]
+```
 
 ### `datasets` block
 
@@ -93,15 +122,8 @@ Each entry in the `datasets` array describes one dataset:
   "name": "LPS time-course 0-24h",
   "description": "Whole-transcriptome RNA-seq across four timepoints.",
   "modality": "rna_seq",
-  "time_unit": "hours",
-  "timepoints": [
-    { "label": "0h", "description": "Baseline / control" },
-    { "label": "4h" },
-    { "label": "8h" },
-    { "label": "24h" }
-  ],
-  "samples": [ ... ],
-  "features": [ ... ]
+  "matrix_file": "counts_matrix.csv",
+  "sample_metadata_file": "sample_metadata.csv"
 }
 ```
 
@@ -110,8 +132,7 @@ Each entry in the `datasets` array describes one dataset:
 | Modality | Required fields |
 |---|---|
 | `rna_seq` | `accessions.geo` or `accessions.sra` in the study block |
-| `proteomics` | (none beyond standard fields) |
-| `ptm` | `accessions.pride` or `accessions.proteomexchange` in the study block |
+| `ptm` | `accessions.pride` or `accessions.proteome_exchange` in the study block |
 | `time_series` | `time_unit` in the dataset block |
 
 !!! tip

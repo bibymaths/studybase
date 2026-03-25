@@ -100,8 +100,8 @@ When the FastAPI server is running, the interactive documentation is available a
 To generate a static copy of the spec (e.g., for CI validation or embedding in this docs site):
 
 ```bash
-# Start the API server
-uvicorn apps.api.main:app --host 0.0.0.0 --port 8000 &
+# Start the API server from the apps/api directory
+cd apps/api && uvicorn main:app --host 0.0.0.0 --port 8000 &
 
 # Download the spec
 curl -s http://localhost:8000/openapi.json -o docs/openapi.json
@@ -142,13 +142,7 @@ Add the following HTML block to any Markdown page to render an interactive Swagg
 </script>
 ```
 
-> **Note:** Place `openapi.json` in the `docs/` directory and add it to `mkdocs.yml` under `extra_files` so it is copied to the site output:
->
-> ```yaml
-> # mkdocs.yml
-> extra_files:
->   - openapi.json
-> ```
+> **Note:** Place `openapi.json` in the `docs/` directory so MkDocs copies it to the built site automatically. The `url: "openapi.json"` setting in the examples above will then load that file from the generated site.
 
 ### Embedding ReDoc in MkDocs
 

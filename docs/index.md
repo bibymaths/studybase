@@ -10,7 +10,7 @@
 
 **BioMedPlatform** is an open, API-first data platform built for life-science teams that need to:
 
-- **Curate** multi-omics datasets (RNA-seq, proteomics, PTM) with full provenance and ontology traceability.
+- **Curate** multi-omics datasets (RNA-seq, PTM, time-series) with full provenance and ontology traceability.
 - **Analyse** time-series molecular data with control-normalized expression trajectories across studies.
 - **Visualize** large expression matrices and distribution plots directly in the browser — *without* any server-side compute.
 
@@ -21,7 +21,7 @@
 | 🔬 **High-provenance curation** | Every dataset version is tracked with `version`, `version_tag`, `is_archived`, and `previous_version_id` fields. Audit logs capture every INSERT, UPDATE, and soft-DELETE. |
 | 📈 **Time-series analysis** | First-class support for `time_series` modality datasets. Control-normalized trajectories computed via `/features/trajectory`. |
 | ⚡ **Zero-compute visualization** | Expression matrices are streamed to a `<canvas>` element and rendered client-side with virtual scrolling. No server-side rendering of plots is required. |
-| 🧬 **Multi-omics ready** | Supports RNA-seq gene expression, proteomics (protein/peptide abundance), and post-translational modifications (PTM) in a single unified schema. |
+| 🧬 **Multi-omics ready** | Supports RNA-seq gene expression (`rna_seq`), post-translational modifications (`ptm`), and time-series molecular data (`time_series`) in a single unified schema. |
 | 🔍 **Full-text & ontology search** | Studies are indexed with PostgreSQL `tsvector` and a `JSONB` ontology column, enabling rich faceted search. |
 
 ---
@@ -54,11 +54,11 @@ Open `http://localhost:8000/docs` for the auto-generated **Swagger UI**, or `htt
 
 ### 4. Ingest your first study
 
+The ingestion script connects **directly to the database** using the `DATABASE_URL` environment variable and expects a path to a directory containing `study_manifest.json`:
+
 ```bash
-python apps/api/scripts/ingest_study.py \
-  --manifest path/to/study_manifest.json \
-  --api-url http://localhost:8000 \
-  --admin-key your_admin_key
+export DATABASE_URL="postgresql+asyncpg://user:pass@localhost/biomedplatform"
+python apps/api/scripts/ingest_study.py /path/to/study_directory
 ```
 
 See the [Data Ingestion Guide](data-ingestion.md) for the full manifest format and validation rules.
@@ -73,7 +73,7 @@ graph TD
     B --> C[(PostgreSQL<br/>packages/db)]
     B --> D[Admin / Curation<br/>endpoints]
     D --> C
-    E[ingest_study.py] -->|POST manifest| B
+    E[ingest_study.py] -->|Direct DB write| C
     B --> F[GitHub Pages<br/>docs site]
 ```
 
