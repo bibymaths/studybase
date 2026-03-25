@@ -26,6 +26,25 @@ from config import get_settings
 from database import get_engine, get_sessionmaker
 from jobs import needleman_wunsch, smith_waterman, longest_common_subsequence
 
+from pathlib import Path
+
+def find_schema_path() -> Path:
+    here = Path(__file__).resolve()
+    candidates = [
+        here.parent / "schema.sql",
+        here.parent / "packages" / "db" / "schema.sql",
+        here.parent.parent / "packages" / "db" / "schema.sql",
+        here.parent.parent.parent / "packages" / "db" / "schema.sql",
+        Path("/app/packages/db/schema.sql"),
+    ]
+
+    for path in candidates:
+        if path.exists():
+            return path
+
+    raise FileNotFoundError(
+        f"Could not locate schema.sql. Checked: {[str(p) for p in candidates]}"
+    )
 
 def random_protein_sequence(length: int = 10) -> str:
     return ''.join(random.choices("ACDEFGHIKLMNPQRSTVWY", k=length))
@@ -48,7 +67,7 @@ async def reset_schema() -> None:
         schema_path = Path(schema_env)
     else:
         # Local dev: repo root is 2 levels up from apps/api/seed.py
-        schema_path = Path(__file__).resolve().parents[2] / "packages" / "db" / "schema.sql"
+        schema_path = find_schema_path()
     schema_sql = schema_path.read_text()
 
     # split on semicolon and remove empty statements

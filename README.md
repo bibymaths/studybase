@@ -134,6 +134,11 @@ python -m venv .venv && source .venv/bin/activate
 # Install dependencies:
 pip install -r requirements.txt
 
+cat > .env.example <<EOF
+STORAGE_DIR=./storage
+DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:5432/bioinfo
+EOF 
+
 # Configure database (copy and edit as needed):
 cp .env.example .env  # or set DATABASE_URL directly
 
