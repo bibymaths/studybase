@@ -50,8 +50,11 @@ export function DottedMap({
       />
       {markers.length > 0 && (
         <div className="flex flex-wrap justify-center gap-4 mt-4">
-          {markers.map((marker, i) => (
-            <div key={i} className="flex items-center gap-2 text-sm">
+          {markers.map((marker) => (
+            <div
+              key={marker.countryCode ?? `${marker.lat},${marker.lng},${marker.label ?? ""}`}
+              className="flex items-center gap-2 text-sm"
+            >
               <span
                 className="inline-block w-3 h-3 rounded-full"
                 style={{ backgroundColor: marker.color ?? lineColor }}

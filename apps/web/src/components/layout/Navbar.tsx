@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { Sun, Moon } from "lucide-react";
 
 export default function Navbar() {
-  const { theme, setTheme } = useTheme();
+  const { resolvedTheme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
@@ -26,12 +26,9 @@ export default function Navbar() {
 
           {/* Nav Links + Theme Toggle */}
           <div className="flex items-center gap-6">
-            <Link
-              href="/docs"
-              className="text-sm font-medium text-gray-600 dark:text-gray-300 hover:text-indigo-500 dark:hover:text-cyan-400 transition-colors"
-            >
+            <span className="text-sm font-medium text-gray-400 dark:text-gray-500 cursor-default select-none">
               Docs
-            </Link>
+            </span>
             <Link
               href="/about"
               className="text-sm font-medium text-gray-600 dark:text-gray-300 hover:text-indigo-500 dark:hover:text-cyan-400 transition-colors"
@@ -42,11 +39,11 @@ export default function Navbar() {
             {/* Theme Toggle */}
             {mounted && (
               <button
-                onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+                onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
                 aria-label="Toggle theme"
                 className="rounded-full p-2 text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
               >
-                {theme === "dark" ? (
+                {resolvedTheme === "dark" ? (
                   <Sun size={18} />
                 ) : (
                   <Moon size={18} />

@@ -55,39 +55,57 @@ export function FlickeringGrid({
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    const state = setupCanvas(canvas);
-    if (!state) return;
+    // Precompute the RGBA base string once to avoid per-cell string operations
+    // in the inner draw loop (e.g. "rgba(99, 102, 241, " )
+    const rgbaBase = color.replace("rgb(", "rgba(").replace(")", ", ");
 
-    const { ctx, w, h, cols, rows, opacities } = state;
-
-    const animate = () => {
-      ctx.clearRect(0, 0, w, h);
-
-      for (let i = 0; i < cols; i++) {
-        for (let j = 0; j < rows; j++) {
-          const idx = i * rows + j;
-          if (Math.random() < flickerChance) {
-            opacities[idx] = Math.random() * maxOpacity;
-          }
-          ctx.fillStyle = color.replace(")", `, ${opacities[idx]})`).replace("rgb(", "rgba(");
-          ctx.fillRect(
-            i * (squareSize + gridGap),
-            j * (squareSize + gridGap),
-            squareSize,
-            squareSize
-          );
-        }
+    function start() {
+      if (!canvas) return;
+      if (animationRef.current) {
+        cancelAnimationFrame(animationRef.current);
       }
 
-      animationRef.current = requestAnimationFrame(animate);
-    };
+      const state = setupCanvas(canvas);
+      if (!state) return;
 
-    animate();
+      const { ctx, w, h, cols, rows, opacities } = state;
+
+      const animate = () => {
+        ctx.clearRect(0, 0, w, h);
+
+        for (let i = 0; i < cols; i++) {
+          for (let j = 0; j < rows; j++) {
+            const idx = i * rows + j;
+            if (Math.random() < flickerChance) {
+              opacities[idx] = Math.random() * maxOpacity;
+            }
+            ctx.fillStyle = rgbaBase + opacities[idx] + ")";
+            ctx.fillRect(
+              i * (squareSize + gridGap),
+              j * (squareSize + gridGap),
+              squareSize,
+              squareSize
+            );
+          }
+        }
+
+        animationRef.current = requestAnimationFrame(animate);
+      };
+
+      animate();
+    }
+
+    start();
+
+    // Re-initialise canvas whenever the container is resized
+    const observer = new ResizeObserver(() => start());
+    observer.observe(canvas);
 
     return () => {
       if (animationRef.current) {
         cancelAnimationFrame(animationRef.current);
       }
+      observer.disconnect();
     };
   }, [setupCanvas, flickerChance, color, squareSize, gridGap, maxOpacity]);
 
