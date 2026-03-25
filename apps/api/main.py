@@ -637,6 +637,84 @@ async def search_studies(
     }
 
 
+@app.get("/search/autocomplete", response_model=Dict[str, Any])
+async def search_autocomplete(
+        q: str = Query(..., min_length=1, description="Partial term to auto-complete"),
+        limit: int = Query(10, gt=0, le=50),
+        session: AsyncSession = Depends(get_session),
+):
+    """Auto-complete suggestions for the Discovery Engine search bar.
+
+    Returns up to ``limit`` matching biological feature names (genes/proteins)
+    and distinct ontology term values (disease, organism common names extracted
+    from the ``studies.ontology`` JSONB column) whose text starts with or
+    contains the supplied partial query ``q``.
+
+    Results are divided into two lists:
+
+    * ``features`` – distinct feature names from the ``features`` table that
+      match ``q`` case-insensitively.
+    * ``ontology_terms`` – ``{key, value}`` pairs extracted from the
+      ``studies.ontology`` column for the keys ``disease`` and
+      ``organism_name``.  Only non-null string-valued entries that match ``q``
+      are returned.
+    """
+    like_q = f"%{q.lower()}%"
+
+    # ------------------------------------------------------------------
+    # 1. Feature name suggestions
+    # ------------------------------------------------------------------
+    feat_stmt = (
+        select(models.Feature.name)
+        .join(models.Dataset, models.Feature.dataset_id == models.Dataset.id)
+        .join(models.Study, models.Dataset.study_id == models.Study.id)
+        .where(
+            models.Feature.name.ilike(like_q),
+            models.Study.is_deleted.is_(False),
+            models.Dataset.is_deleted.is_(False),
+            models.Dataset.is_archived.is_(False),
+        )
+        .distinct()
+        .order_by(models.Feature.name)
+        .limit(limit)
+    )
+    feat_result = await session.execute(feat_stmt)
+    feature_names: List[str] = [row[0] for row in feat_result.all()]
+
+    # ------------------------------------------------------------------
+    # 2. Ontology term suggestions (disease + organism_name)
+    # ------------------------------------------------------------------
+    is_postgres = session.get_bind().dialect.name == "postgresql"
+    ontology_terms: List[Dict[str, str]] = []
+
+    for ont_key in ("disease", "organism_name"):
+        if is_postgres:
+            # Extract the text value for each key from the JSONB column.
+            value_expr = models.Study.ontology[ont_key].astext
+        else:
+            value_expr = func.json_extract(models.Study.ontology, f"$.{ont_key}")
+
+        ont_stmt = (
+            select(value_expr)
+            .where(
+                models.Study.is_deleted.is_(False),
+                models.Study.ontology.isnot(None),
+                value_expr.isnot(None),
+                func.lower(func.cast(value_expr, String)).contains(q.lower()),
+            )
+            .distinct()
+            .order_by(value_expr)
+            .limit(limit)
+        )
+        ont_result = await session.execute(ont_stmt)
+        for row in ont_result.all():
+            val = row[0]
+            if val is not None:
+                ontology_terms.append({"key": ont_key, "value": str(val)})
+
+    return {"features": feature_names, "ontology_terms": ontology_terms}
+
+
 @app.post("/search", response_model=Dict[str, Any])
 async def search(
         query: Dict[str, Any],
