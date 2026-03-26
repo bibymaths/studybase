@@ -53,7 +53,7 @@ A **Study** is the top-level provenance unit. It corresponds to a published or u
 
 A **Dataset** is a versioned, modality-specific data collection within a study. Each dataset carries its own modality tag (`rna_seq`, `ptm`, or `time_series`), quality-control metrics, and a version lineage chain. Multiple versions of the same dataset are supported through a linear succession model (`previous_version_id` foreign key); only the current non-archived version is returned by default.
 
-**Features** represent named biological analytes. Feature types include: `gene`, `transcript`, `protein`, `peptide`, `ptm_site`, and `custom`. Type-specific attributes (gene symbol, chromosomal coordinates, protein accession, PTM site position) are stored in normalised extension tables (`gene_features`, `transcript_features`, `proteins`, `peptides`, `ptm_sites`).
+**Features** represent named biological analytes. Feature types include: `gene`, `transcript`, `protein`, `peptide`, `ptm_site`, and `custom`. Type-specific attributes (gene symbol, chromosomal coordinates, protein accession, PTM site position) are stored in normalized extension tables (`gene_features`, `transcript_features`, `proteins`, `peptides`, `ptm_sites`).
 
 **Samples** represent individual biological specimens associated with a dataset. Each sample carries a name, optional description, sample type, and an optional timepoint reference enabling time-series analysis.
 
@@ -77,7 +77,7 @@ Data modifications to core entities (`studies`, `datasets`, and `measurements`) 
 
 BioMedPlatform stores data across three biological modalities:
 
-**RNA-seq** datasets contain gene and transcript expression profiles. Features are stored with gene symbols, Ensembl identifiers, and chromosomal coordinates. Quantification values include raw count data and transcripts per million (TPM) normalised values stored in the generic `measurements` table, tagged by dataset modality and feature type.
+**RNA-seq** datasets contain gene and transcript expression profiles. Features are stored with gene symbols, Ensembl identifiers, and chromosomal coordinates. Quantification values include raw count data and transcripts per million (TPM) normalized values stored in the generic `measurements` table, tagged by dataset modality and feature type.
 
 **PTM** (post-translational modification) datasets contain protein, peptide, and PTM site-level quantification. Protein entries carry UniProt accessions; peptide entries store amino acid sequences and cleavage positions; PTM site entries record the modified amino acid position and modification type. Quantitative values include peptide intensities and log₂-transformed ratios stored in the generic `measurements` table, with PTM-specific metadata captured via associated feature and sample records.
 
@@ -93,7 +93,7 @@ BioMedPlatform was constructed according to five guiding principles:
 
 **Manifest-driven standardization.** All data enters the platform through a validated manifest (`study_manifest.json`) that enforces structural consistency at the point of ingestion. The manifest schema requires modality-specific fields (e.g., `time_unit` for `time_series`; accessions for `rna_seq` and `ptm`), ensuring that every ingested dataset conforms to a predictable structure before any database write occurs. This eliminates the heterogeneity that makes raw public data unusable by modeling pipelines.
 
-**Normalization with explicit semantics.** Quantitative values are stored with explicit `unit` and `measurement_type` tags (e.g., `rna_tpm`, `rna_count`, `intensity`, `log2ratio`). TPM values, raw counts, and PTM intensities are distinguished by measurement semantics rather than stored in separate, modality-specific tables. This normalization ensures that downstream consumers—whether ODE solvers, ML pipelines, or visualization tools—can filter and interpret measurements unambiguously.
+**Normalization with explicit semantics.** Quantitative values are stored with explicit `unit` and `measurement_type` tags (e.g., `measurement_type` values such as `rna_tpm`, `rna_count`, or `ptm`, combined with units like `count`, `tpm`, or `intensity` for PTM data). TPM values, raw counts, and PTM intensities are distinguished by measurement semantics rather than stored in separate, modality-specific tables; PTM `log2ratio` values, when present, are captured in a dedicated `log2ratio` column in `ptm_measurements` rather than as a `measurement_type`. This normalization ensures that downstream consumers—whether ODE solvers, ML pipelines, or visualization tools—can filter and interpret measurements unambiguously.
 
 **Unified feature–sample–measurement schema.** All datasets, regardless of modality (RNA-seq, PTM, time-series), are represented in a single relational schema with a common entity model: Study → Dataset → Feature × Sample → Measurement. This cross-modality alignment is the prerequisite for any integrative modeling task that combines, for example, transcriptomic and phosphoproteomic data from the same biological system.
 
@@ -148,7 +148,7 @@ The `GET /search/autocomplete` endpoint returns prefix-matched suggestions combi
 
 ### 5.6 Cross-Study Feature Trajectories
 
-The `GET /features/trajectory` endpoint retrieves the complete expression trajectory of a named feature across all public datasets in the database. The response is structured as a three-level hierarchy: `FeatureTrajectoryResponse` → `StudyTrajectory[]` → `DatasetTrajectory[]` → `TimepointTrajectory[]`. Each timepoint entry includes the mean expression value, a control-normalised value, and the full vector of per-sample values. This endpoint is the primary mechanism for cross-study integrative analysis: researchers can retrieve the global expression history of a target analyte in a single request.
+The `GET /features/trajectory` endpoint retrieves the complete expression trajectory of a named feature across all public datasets in the database. The response is structured as a three-level hierarchy: `FeatureTrajectoryResponse` → `StudyTrajectory[]` → `DatasetTrajectory[]` → `TimepointTrajectory[]`. Each timepoint entry includes the mean expression value, a control-normalized value, and the full vector of per-sample values. This endpoint is the primary mechanism for cross-study integrative analysis: researchers can retrieve the global expression history of a target analyte in a single request.
 
 ### 5.7 Relationship to the Standardization Layer
 
@@ -225,7 +225,7 @@ The public REST API is fully documented through auto-generated OpenAPI (accessib
 | Matrix | `GET /datasets/{id}/matrix` | Sparse matrix, paginated by features |
 | Export | `GET /datasets/{id}/export` | ZIP: manifest + labelled matrix CSV |
 | Search | `GET /search`, `POST /search`, `GET /search/autocomplete` | Full-text + JSONB + field scoping |
-| Trajectory | `GET /features/trajectory` | Cross-study normalised expression |
+| Trajectory | `GET /features/trajectory` | Cross-study normalized expression |
 | Admin | `GET /admin/curation`, `PATCH /admin/studies/{id}/ontology` | Bearer-token protected |
 | Audit | `GET /audit-logs` | Immutable change history |
 
