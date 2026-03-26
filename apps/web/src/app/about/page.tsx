@@ -3,7 +3,7 @@ import CreatorProfile from "@/components/shared/CreatorProfile";
 
 export const metadata = {
   title: "About · ChronosPTM",
-  description: "Learn about the ChronosPTM bioinformatics platform",
+  description: "Learn about ChronosPTM — a manifest-driven standardization and normalization layer for analysis-ready multi-omics time-series data",
 };
 
 export default function AboutPage() {
@@ -51,17 +51,19 @@ export default function AboutPage() {
               Why ChronosPTM was needed
             </h2>
             <p className="text-gray-600 dark:text-gray-300 leading-relaxed">
-              Existing repositories for post-translational modification (PTM) and
-              RNA-seq data — such as PRIDE and GEO — provide raw data access but
-              lack enforced provenance schemas, controlled-vocabulary metadata, and
-              interactive time-course visualisation. Researchers studying dynamic
-              biological processes (e.g., circadian regulation, drug treatment
-              kinetics, or developmental transitions) are forced to manually
-              harmonise heterogeneous datasets, with no standardised representation
-              of experimental time points, biological replicates, or sample
-              hierarchies. ChronosPTM was conceived to fill this gap: a curated,
-              versioned data warehouse with a machine-readable study manifest that
-              enforces ontology terms at ingest time.
+              Publicly deposited omics data — RNA-seq count tables, mass-spectrometry
+              intensities, PTM quantifications — is not analysis-ready. Raw outputs
+              arrive in instrument-specific formats (MaxQuant evidence files,
+              chromatogram peak lists, heterogeneous count matrices), metadata is
+              inconsistent or absent, and no unified manifest links samples, features,
+              and measurements across modalities. Computational modeling workflows —
+              ODE/PDE systems, machine-learning and deep-learning pipelines — require
+              clean, structured, harmonized input with aligned feature–sample–measurement
+              schemas and controlled metadata. ChronosPTM was built to fill this gap:
+              a manifest-driven standardization and normalization layer that enforces
+              structural consistency, normalizes quantitative values, integrates
+              ontology-controlled metadata, and produces a unified schema across all
+              ingested studies.
             </p>
           </div>
 
@@ -71,17 +73,16 @@ export default function AboutPage() {
               Impact on research
             </h2>
             <p className="text-gray-600 dark:text-gray-300 leading-relaxed">
-              By combining strict FAIR metadata standards with a high-performance
-              browser-native stack (WebGL heatmaps, canvas-rendered expression
-              matrices, and progressive data loading), ChronosPTM enables
-              zero-compute visual discovery of multi-omics datasets directly in the
-              browser — no local installation or cloud job submission required.
-              Biologists can immediately compare expression trajectories across
-              time points, overlay PTM signals on RNA-seq abundance, and export
-              analysis-ready data tables. For computational researchers, the
-              platform exposes a typed REST API with full-text and ontology-faceted
-              search, making programmatic access and downstream ML pipelines
-              straightforward.
+              ChronosPTM produces analysis-ready datasets in a unified
+              feature–sample–measurement schema with explicit units, measurement types,
+              and ontology-controlled metadata — directly consumable by ODE/PDE solvers,
+              ML/DL frameworks, and statistical pipelines. Cross-modality alignment
+              (RNA-seq, PTM, time-series) in a single relational schema enables
+              integrative modeling tasks without ad-hoc reformatting. Time-series data
+              is treated as a first-class modality with explicit temporal metadata,
+              supporting trajectory-based modeling out of the box. Secondary
+              capabilities — search, visualization, and API access — are built on
+              top of this standardized data layer.
             </p>
           </div>
 
@@ -95,8 +96,9 @@ export default function AboutPage() {
               follows (update with the published reference once available):
             </p>
             <div className="rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 p-4 font-mono text-sm text-gray-700 dark:text-gray-300">
-              Mishra, A. (<span className="italic">year</span>). ChronosPTM: A curated,
-              high-performance platform for time-series PTM and RNA-seq data.{" "}
+              Mishra, A. (<span className="italic">year</span>). ChronosPTM: A
+              manifest-driven standardization and normalization layer for
+              analysis-ready multi-omics time-series data.{" "}
               <span className="italic">Journal Name</span>,{" "}
               <span className="italic">volume</span>(<span className="italic">issue</span>).
               https://doi.org/[DOI-placeholder]

@@ -1,28 +1,32 @@
 # BioMedPlatform
 
 <div align="center">
-  <em>High-provenance multi-omics curation &amp; time-series analysis — zero-compute visualization.</em>
+  <em>Manifest-driven standardization, normalization, and digitization of multi-omics time-series data into analysis-ready datasets.</em>
 </div>
 
 ---
 
 ## What is BioMedPlatform?
 
-**BioMedPlatform** is an open, API-first data platform built for life-science teams that need to:
+**BioMedPlatform** is an open standardization, normalization, and digitization layer for multi-omics time-series data. It is built for life-science teams and computational modelers who need to:
 
-- **Curate** multi-omics datasets (RNA-seq, PTM, time-series) with full provenance and ontology traceability.
-- **Analyse** time-series molecular data with control-normalized expression trajectories across studies.
-- **Visualize** large expression matrices and distribution plots directly in the browser — *without* any server-side compute.
+- **Standardize** heterogeneous omics data (RNA-seq, PTM, time-series) through a manifest-driven ingestion pipeline that enforces structural consistency and modality-specific constraints.
+- **Normalize** quantitative values with explicit units and measurement types across datasets, producing a unified feature–sample–measurement schema.
+- **Integrate** ontology-controlled metadata (organism, disease, tissue, cell type) into every study record, ensuring machine-readable biological context.
 
-### Key Value Propositions
+The output is a set of **analysis-ready datasets** suitable for direct consumption by ODE/PDE solvers, machine-learning and deep-learning pipelines, and statistical frameworks — without ad-hoc reformatting.
+
+### Core Capabilities
 
 | Capability | Details |
 |---|---|
-| 🔬 **High-provenance curation** | Every dataset version is tracked with `version`, `version_tag`, `is_archived`, and `previous_version_id` fields. Audit logs capture every INSERT, UPDATE, and soft-DELETE. |
-| 📈 **Time-series analysis** | First-class support for `time_series` modality datasets. Control-normalized trajectories computed via `/features/trajectory`. |
-| ⚡ **Zero-compute visualization** | Expression matrices are streamed to a `<canvas>` element and rendered client-side with virtual scrolling. No server-side rendering of plots is required. |
-| 🧬 **Multi-omics ready** | Supports RNA-seq gene expression (`rna_seq`), post-translational modifications (`ptm`), and time-series molecular data (`time_series`) in a single unified schema. |
-| 🔍 **Full-text & ontology search** | Studies are indexed with PostgreSQL `tsvector` and a `JSONB` ontology column, enabling rich faceted search. |
+| 📐 **Manifest-driven ingestion** | Every dataset is validated against a Pydantic schema (`study_manifest.json`) that enforces modality-specific fields, accession requirements, and feature type coherence before any database write. |
+| 🧬 **Unified multi-omics schema** | RNA-seq, PTM, and time-series data share a single feature–sample–measurement relational model, enabling cross-modality integration for modeling tasks. |
+| 🏷️ **Ontology-integrated metadata** | Structured JSONB ontology annotations (NCBI Taxonomy, disease, tissue, cell type) with completeness scoring and post-ingest curation. |
+| 📈 **Time-series as first-class modality** | Explicit temporal metadata (timepoints, time units, ordered labels) supports trajectory-based analysis and modeling without reconstructing temporal structure from unstructured annotations. |
+| 🔬 **Provenance and versioning** | Every dataset version is tracked with `version`, `version_tag`, `is_archived`, and `previous_version_id` fields. Audit logs capture every INSERT, UPDATE, and soft-DELETE. |
+
+Secondary capabilities — full-text search, cross-study feature trajectory retrieval, browser-based matrix visualization, and a REST API — are built on top of this standardized data layer.
 
 ---
 

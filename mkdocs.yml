@@ -1,7 +1,8 @@
 site_name: BioMedPlatform Docs
 site_description: >-
-  World-class documentation for the high-provenance multi-omics curation
-  and time-series analysis platform.
+  Documentation for BioMedPlatform — a manifest-driven standardization,
+  normalization, and digitization layer for analysis-ready multi-omics
+  time-series data.
 site_url: https://bibymaths.github.io/platform-dev/
 repo_name: bibymaths/platform-dev
 repo_url: https://github.com/bibymaths/platform-dev
