@@ -14,7 +14,11 @@ The proliferation of high-throughput molecular profiling technologies has produc
 
 In practice, a researcher wishing to identify all datasets in which a specific gene or protein is measured under a given tissue or disease context must download raw data from multiple sources, normalise heterogeneous formats, and perform query operations locally. No existing public resource provides a unified, queryable layer that spans studies and permits content-level filtering. Cross-study integration—aggregating signal from independent experiments into a common analytical frame—requires significant manual effort and introduces reproducibility concerns.
 
-Several specialised databases address subsets of this problem. ExpressionAtlas [@petryszak2016expression] provides curated re-analyses of RNA-seq datasets but does not support user-defined cross-study queries or time-series data. The Human Protein Atlas [@uhlen2015proteomics] offers tissue-level expression summaries but is limited to a single curated gene set and one organism. ProteomicsDB [@schmidt2018proteomicsdb] integrates mass-spectrometry data but does not support time-series experiments or RNA-seq. None of these resources exposes a programmatic interface enabling dataset-level pattern matching or returns aggregated structured summaries across a user-submitted query.
+Several specialised databases address subsets of this problem. ExpressionAtlas[^petryszak2016expression] provides curated re-analyses of RNA-seq datasets but does not support user-defined cross-study queries or time-series data. The Human Protein Atlas[^uhlen2015proteomics] offers tissue-level expression summaries but is limited to a single curated gene set and one organism. ProteomicsDB[^schmidt2018proteomicsdb] integrates mass-spectrometry data but does not support time-series experiments or RNA-seq. None of these resources exposes a programmatic interface enabling dataset-level pattern matching or returns aggregated structured summaries across a user-submitted query.
+
+[^petryszak2016expression]: Petryszak, R. *et al.* Expression Atlas update—an integrated database of gene and protein expression in humans, animals and plants. **Nucleic Acids Research** 44(D1), D746–D752 (2016).
+[^uhlen2015proteomics]: Uhlén, M. *et al.* Proteomics. Tissue-based map of the human proteome. **Science** 347(6220), 1260419 (2015).
+[^schmidt2018proteomicsdb]: Schmidt, T. *et al.* ProteomicsDB. **Nucleic Acids Research** 46(D1), D1271–D1281 (2018).
 
 The absence of an open, extensible, integrative platform that supports:
 
@@ -57,13 +61,13 @@ A **Dataset** is a versioned, modality-specific data collection within a study. 
 
 ### 2.2 Ontology Integration
 
-Study-level ontology annotations are stored as a PostgreSQL JSONB column (`studies.ontology`). Controlled fields include `ncbi_taxon_id`, `disease`, `tissue`, `cell_type`, and `organism_name`. A GIN index on this column enables sub-millisecond JSONB containment queries. Ontology completeness is scored as the fraction of the four canonical fields that are populated (0.0–1.0), providing curators with an actionable quality metric.
+Study-level ontology annotations are stored as a PostgreSQL JSONB column (`studies.ontology`) that preserves the ontology keys provided in the source manifests' `OntologyTerms` block (for example, `tissue_bto`, `disease_mondo`, `ncbi_taxon_id`, `mod_unimod`). A GIN index on this column enables sub-millisecond JSONB containment queries over these raw keys. During curation, ontology entries are resolved into a small set of canonical facets—`ncbi_taxon_id`, `disease`, `tissue`, and `cell_type`—which are used by the `/search` API for ontology filtering. Ontology completeness is scored as the fraction of these four biological-context facets that have at least one mapped term (0.0–1.0), providing curators with an actionable quality metric.
 
-Structured ontology terms are additionally stored in a dedicated `ontology_terms` table, and entities (studies, datasets, features, samples) can be linked to ontology terms through an `annotations` junction table.
+Structured ontology terms are additionally stored in a dedicated `ontology_terms` table, and entities (datasets, features, and samples) can be linked to ontology terms through an `annotations` junction table.
 
 ### 2.3 Provenance and Audit
 
-Every data modification is logged automatically through PostgreSQL triggers. The `audit_logs` table records the table name, record identifier, operation type (`INSERT`, `UPDATE`, `DELETE`), and the full old and new JSONB snapshots of the affected row. Soft-delete semantics are enforced via `is_deleted` flags, so deleted records remain queryable by administrators. Dataset versioning creates an immutable provenance trail: archiving a dataset version sets `is_archived = true`, and the new version references the old through `previous_version_id`. A unique partial index ensures at most one active successor per dataset version.
+Data modifications to core entities (`studies`, `datasets`, and `measurements`) are logged automatically via PostgreSQL triggers on those tables. The `audit_logs` table records the table name, record identifier, operation type (`INSERT`, `UPDATE`, `DELETE`), and the full old and new JSONB snapshots of the affected row. Soft-delete semantics are enforced via `is_deleted` flags, so deleted records remain queryable by administrators. Dataset versioning creates an immutable provenance trail: archiving a dataset version sets `is_archived = true`, and the new version references the old through `previous_version_id`. A unique partial index ensures at most one active successor per dataset version.
 
 ---
 
@@ -71,13 +75,13 @@ Every data modification is logged automatically through PostgreSQL triggers. The
 
 BioMedPlatform stores data across three biological modalities:
 
-**RNA-seq** datasets contain gene and transcript expression profiles. Features are stored with gene symbols, Ensembl identifiers, and chromosomal coordinates. Quantification values include raw count data and transcripts per million (TPM) normalised values stored in the `expression_measurements` table.
+**RNA-seq** datasets contain gene and transcript expression profiles. Features are stored with gene symbols, Ensembl identifiers, and chromosomal coordinates. Quantification values include raw count data and transcripts per million (TPM) normalised values stored in the generic `measurements` table, tagged by dataset modality and feature type.
 
-**PTM** (post-translational modification) datasets contain protein, peptide, and PTM site-level quantification. Protein entries carry UniProt accessions; peptide entries store amino acid sequences and cleavage positions; PTM site entries record the modified amino acid position and modification type. Quantitative values include peptide intensities and log₂-transformed ratios stored in the `ptm_measurements` table.
+**PTM** (post-translational modification) datasets contain protein, peptide, and PTM site-level quantification. Protein entries carry UniProt accessions; peptide entries store amino acid sequences and cleavage positions; PTM site entries record the modified amino acid position and modification type. Quantitative values include peptide intensities and log₂-transformed ratios stored in the generic `measurements` table, with PTM-specific metadata captured via associated feature and sample records.
 
-**Time-series** datasets extend either of the above modalities with an explicit temporal dimension. Each timepoint is assigned a label, numeric time value, and optional description. Measurements are linked to timepoints, enabling trajectory reconstruction across ordered biological states (e.g., cell differentiation, drug treatment time courses). Time-series datasets require specification of a `time_unit` field (e.g., hours, days, passages).
+**Time-series** datasets extend either of the above modalities with an explicit temporal dimension. Each timepoint is assigned a label, time value stored as a timestamp, and optional description. Measurements are linked to timepoints, enabling trajectory reconstruction across ordered biological states (e.g., cell differentiation, drug treatment time courses). Time-series datasets require specification of a `time_unit` field (e.g., hours, days, passages).
 
-The database schema accommodates 20+ relational tables, with the central quantitative data partitioned across `measurements` (general purpose), `expression_measurements` (RNA-seq specific), and `ptm_measurements` (PTM specific). This design supports efficient modality-specific queries without sacrificing schema integrity.
+The database schema accommodates 20+ relational tables. In the current implementation, central quantitative data are stored in a single `measurements` table that is used by the ingest pipeline and queried by matrix and trajectory endpoints. Modality-specific extensions (`expression_measurements` for RNA-seq and `ptm_measurements` for PTM data) are defined in the schema as optional tables reserved for future or specialised pipelines and may not be populated in all deployments. This design supports efficient modality-specific queries without sacrificing schema integrity.
 
 ---
 
@@ -127,12 +131,12 @@ Every response from `GET /search` includes structured aggregated summaries acros
 
 | Summary Field | Description |
 |---|---|
-| `measurement_info` | Total measurement count; breakdown by `measurement_type` |
-| `matrix_info` | Total features and total samples across matching datasets |
+| `measurement_info` | Dataset-level measurement summary: `total_datasets`, `modality_counts`, and `measurement_types` (counts by `measurement_type`) |
+| `matrix_info` | Dataset/accession summary: `datasets_with_accessions`, `accession_sources`, and `modalities_present` |
 | `modality_distribution` | Count of datasets per modality (`rna_seq`, `ptm`, `time_series`) |
 | `tissue_distribution` | Count of studies per tissue ontology term |
 
-These summaries are computed in a single query pass and returned inline with the primary result set. This design allows a single API call to provide both a ranked list of matching studies and a data landscape summary—information that would otherwise require multiple queries and client-side aggregation.
+These summaries are returned inline with the primary result set. This design allows a single API call to provide both a list of matching studies and a data landscape summary—information that might otherwise require multiple queries and client-side aggregation.
 
 ### 5.5 Autocomplete
 
@@ -154,19 +158,19 @@ Traditional biological databases return flat lists of study metadata records mat
 
 Data is ingested through a command-line script (`apps/api/scripts/ingest_study.py`) that reads a study directory containing a `study_manifest.json` file. The manifest is validated by a Pydantic schema (`manifest_schema.py`) that enforces:
 
-- Required top-level fields: `name`, `description`, `modality`
-- Modality-specific requirements: `time_unit` for `time_series`; `accessions` with GEO/SRA entries for `rna_seq`; `accessions` with PRIDE/ProteomeXchange entries for `ptm`
+- Required top-level fields: `study_name`, `file_resources`, `datasets`, `ontology`
+- Modality-specific requirements at the dataset level: each dataset declares its `modality` (`rna_seq`, `ptm`, or `time_series`), with `time_unit` required for `time_series`; `accessions` with GEO/SRA entries required for `rna_seq`; and `accessions` with PRIDE/ProteomeXchange entries required for `ptm`
 - Feature type coherence: feature entries must carry modality-appropriate attributes
 
 Validated records are written directly to the database using SQLAlchemy async sessions. File resources declared in the manifest are registered as `File` rows; the matrix file and optional sample metadata file are additionally linked to their parent dataset.
 
 ### 6.2 Normalisation
 
-Quantitative data is stored with explicit `unit` and `measurement_type` fields. TPM values and raw counts are stored separately in the `expression_measurements` table for RNA-seq data, rather than conflating them into a single numeric field. PTM intensities and log₂ ratios are similarly partitioned in `ptm_measurements`. This normalisation ensures that downstream queries can filter on measurement semantics, not just numeric values.
+Quantitative data is stored with explicit `unit` and `measurement_type` fields in the generic `measurements` table. TPM values and raw counts are distinguished by `measurement_type` tags rather than stored in separate tables. This normalisation ensures that downstream queries can filter on measurement semantics, not just numeric values.
 
 ### 6.3 Harmonisation
 
-Cross-study harmonisation is achieved through the shared controlled vocabulary. Feature names are stored with case-insensitive lookup supported by a functional index on `lower(features.name)`. Ontology annotations are curated post-ingest through the admin curation interface, which provides completeness scores and batch-editing capabilities. Studies with missing ontology fields are flagged with status `requires_curator_review`.
+Cross-study harmonisation is achieved through the shared controlled vocabulary. Feature names are stored with case-insensitive lookup supported by a functional index on `lower(features.name)`. Ontology annotations are curated post-ingest through the admin curation interface, which provides completeness scores and batch-editing capabilities. Datasets with missing ontology fields are flagged with status `requires_curator_review`.
 
 ### 6.4 Validation and Quality Control
 
@@ -202,7 +206,7 @@ The web interface is implemented in **Next.js 14** (TypeScript), backed by a sha
 - **CurationDashboard**: React Query v4 + TanStack Table v8 with optimistic PATCH updates for ontology curation.
 - **RecordTabs**: Lazy tab mounting (only the active tab is rendered) to minimise unnecessary data fetches.
 
-The Next.js app proxies selected routes to FastAPI (`/api/jobs`, `/api/files/[id]`) to simplify CORS handling and enable server-side authentication enforcement.
+The Next.js app proxies selected routes to FastAPI (e.g., `/api/files/[id]`, `/api/search`, `/api/features/trajectory`, `/api/matrix-proxy`) to simplify CORS handling and enable server-side authentication enforcement.
 
 ### 7.4 API
 
