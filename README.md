@@ -303,6 +303,57 @@ Any other input aborts immediately without making any changes.
 ./docker_purge.sh
 ```
 
+### `optimize_db.sh` — PostgreSQL VACUUM helper
+
+Drops into the running Postgres container and optimises the database.
+
+```bash
+# Standard: update query-planner statistics (safe, no table lock)
+./optimize_db.sh
+
+# Deep: rewrite tables and return reclaimed space to OS (locks DB — use during maintenance window)
+./optimize_db.sh --deep
+```
+
+Override defaults via environment variables:
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `COMPOSE_FILE` | `infra/docker-compose.yml` | Path to Compose file |
+| `DB_SERVICE` | `db` | Compose service name for PostgreSQL |
+| `DB_NAME` | `bioinfo` | Database name |
+| `DB_USER` | `postgres` | Database user |
+
+---
+
+### Data Lifecycle Scripts (`apps/api/scripts/`)
+
+Three Python scripts manage the lifecycle of ingested studies. Run them **inside the API container** (`./docker_interactive.sh api`).
+
+| Script | Purpose |
+|--------|---------|
+| `delete_study.py <study_id>` | Surgically delete a study from the database and disk (two-phase: DB cascade then filesystem) |
+| `update_metadata.py <study_id> --manifest <path>` | Update title, description, and JSONB columns from a re-validated manifest; never touches measurements |
+| `audit_storage.py [--clean-orphans]` | Cross-reference DB file entries against the filesystem; optionally delete untracked files |
+
+**Quick examples:**
+
+```bash
+# Remove a botched test ingestion (prompts for confirmation)
+python /app/scripts/delete_study.py 7
+
+# Add a DOI after publication
+python /app/scripts/update_metadata.py 42 --manifest /data/storage/GSE123456/study_manifest.json
+
+# Weekly storage audit (read-only)
+python /app/scripts/audit_storage.py
+
+# Weekly storage audit + interactive orphan cleanup
+python /app/scripts/audit_storage.py --clean-orphans
+```
+
+See `docs/ADMIN_WORKFLOW.md` — Section 6 for detailed usage and scheduling guidance.
+
 ---
 
 ## Environment Variables

@@ -12,6 +12,7 @@
 3. [UI Verification — The "Eyeball" Test](#3-ui-verification--the-eyeball-test)
 4. [Debugging & Fixing — The "Oh No" Scenarios](#4-debugging--fixing--the-oh-no-scenarios)
 5. [The Evening Teardown & Backup](#5-the-evening-teardown--backup)
+6. [Data Lifecycle & System Maintenance](#6-data-lifecycle--system-maintenance)
 
 ---
 
@@ -383,3 +384,169 @@ After a purge, rebuild the stack with:
 ```bash
 ./docker_up.sh
 ```
+
+---
+
+## 6. Data Lifecycle & System Maintenance
+
+This section documents the four operational maintenance scripts. Run all commands **inside the API container** (enter with `./docker_interactive.sh api`) unless noted otherwise.
+
+---
+
+### 6.1 Updating Study Metadata — `update_metadata.py`
+
+**When to use:** After a study is published and receives a DOI, or when a curation error is discovered in the title, description, ontology terms, or accession IDs. This script updates *only* the top-level metadata; it never touches matrices or measurements.
+
+**Workflow:**
+
+1. Copy the current `study_manifest.json` to your workstation and apply the change (e.g. add the DOI to the `publication` block, correct an ontology term).
+2. Copy the modified file back into the container:
+   ```bash
+   docker cp ~/updated_manifest.json ${API_CONTAINER}:/data/storage/GSE123456/study_manifest.json
+   ```
+3. Enter the API container and run:
+   ```bash
+   python /app/scripts/update_metadata.py <study_id> --manifest /data/storage/GSE123456/study_manifest.json
+   ```
+
+**What the script updates:**
+
+| Field | Notes |
+|-------|-------|
+| `name` (title) | Set from `study_name` in the manifest |
+| `description` | Free-text description |
+| `publication` | JSONB — title, DOI, PMID, journal, year |
+| `accessions` | JSONB — GEO, SRA, PRIDE, ProteomeXchange IDs |
+| `ontology` | JSONB — ncbi_taxon_id, tissue, disease, cell_type |
+
+> **Safety guarantee:** The manifest is passed through the full Pydantic v2 `StudyManifest` validator before any database write. If the JSON is malformed or fails a cross-validation rule, the script logs exact errors and exits with code `1` without touching the database.
+
+**Example — adding a DOI after publication:**
+
+```bash
+python /app/scripts/update_metadata.py 42 \
+  --manifest /data/storage/GSE123456/study_manifest.json
+```
+
+Expected output:
+```
+[INFO] update_metadata: Manifest validated successfully: study_name='…', 2 dataset(s).
+[INFO] update_metadata: Metadata update committed for study id=42 ('…').
+```
+
+---
+
+### 6.2 Deleting a Botched Study — `delete_study.py`
+
+**When to use:** A study was ingested with corrupted data, a wrong manifest, or test data that needs to be purged from production.
+
+> **⚠ WARNING:** This operation is irreversible. It permanently deletes the study record, all associated datasets, samples, features, measurements, files, and the physical files on disk.
+
+**Workflow:**
+
+```bash
+python /app/scripts/delete_study.py <study_id>
+```
+
+The script will:
+
+1. Print the study title so you can confirm you have the right record.
+2. Prompt you to **type the exact numeric `study_id`** to confirm. Any typo aborts immediately.
+3. Delete the database row inside an atomic transaction (SQLAlchemy cascades the deletion to all child tables).
+4. Only after the commit succeeds, delete the physical files from disk.
+
+**Example:**
+
+```
+Study found:
+  ID    : 7
+  Title : Test ingestion — do not publish
+
+⚠️  This will permanently delete the study and ALL associated data.
+
+To confirm, type the exact study_id (7): 7
+[INFO] delete_study: Phase 1 complete — study id=7 ('Test ingestion — do not publish') deleted from database.
+[INFO] delete_study: Phase 2 complete — 3 physical file(s) deleted.
+```
+
+**Always run `./backup.sh` before deleting a study.**
+
+---
+
+### 6.3 Weekly Storage Audit — `audit_storage.py`
+
+**When to use:** Run weekly (or after any bulk deletion) to detect two classes of inconsistency:
+
+| Class | Log level | Meaning |
+|-------|-----------|---------|
+| Missing from disk | `ERROR` | A `files` table row points to a path that no longer exists on disk |
+| Orphaned on disk | `WARNING` | A file exists on disk but has no corresponding `files` table row |
+
+**Read-only audit (recommended first pass):**
+
+```bash
+python /app/scripts/audit_storage.py
+```
+
+**Interactive cleanup of orphaned files:**
+
+```bash
+python /app/scripts/audit_storage.py --clean-orphans
+```
+
+The `--clean-orphans` flag prompts:
+```
+Are you sure you want to permanently delete 12 orphaned file(s)? [yes/no]:
+```
+Type `yes` to proceed. Any other answer aborts without deleting anything.
+
+**Environment variables:**
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `DATABASE_URL` | — | Required async PostgreSQL URL |
+| `STORAGE_DIR` | `./storage` | Root directory to scan |
+
+**Scheduling tip:** Add a weekly cron job inside the API container or a CI/CD scheduled pipeline:
+
+```bash
+0 2 * * 1  docker compose -f infra/docker-compose.yml exec -T api \
+  python /app/scripts/audit_storage.py >> /var/log/audit_storage.log 2>&1
+```
+
+---
+
+### 6.4 Monthly Postgres Optimization — `optimize_db.sh`
+
+**When to use:** Run monthly, or immediately after any bulk deletion (e.g. after using `delete_study.py` to remove a large study), to keep the query planner statistics accurate and reclaim physical disk space.
+
+The script lives in the **repository root** and is run from the **host** (not inside a container).
+
+**Standard run — update query planner statistics (safe, no lock):**
+
+```bash
+./optimize_db.sh
+```
+
+This runs `VACUUM ANALYZE;` which refreshes planner statistics without locking any tables. Safe to run while the platform is under load.
+
+**Deep run — physically rewrite tables and return space to OS:**
+
+```bash
+./optimize_db.sh --deep
+```
+
+This runs `VACUUM FULL;`, which **acquires an exclusive lock on each table** — the database will be unresponsive for the duration. The script warns you and requires you to type `I UNDERSTAND` before proceeding. Schedule this during a maintenance window.
+
+> **Recommended schedule:**
+> - `./optimize_db.sh` — monthly (or after any batch deletion)
+> - `./optimize_db.sh --deep` — quarterly, during a maintenance window, after deleting a large volume of measurements
+
+**Environment overrides:**
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `COMPOSE_FILE` | `infra/docker-compose.yml` | Path to Compose file |
+| `DB_SERVICE` | `db` | Compose service name for PostgreSQL |
+| `DB_NAME` | `bioinfo` | Database name |
+| `DB_USER` | `postgres` | Database user |
