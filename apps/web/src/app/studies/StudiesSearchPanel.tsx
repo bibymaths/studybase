@@ -31,9 +31,64 @@ export interface StudySummary {
   created_at?: string | null;
 }
 
+interface DatasetMatchField {
+  field: string;
+  snippet: string;
+}
+
+interface DatasetMatch {
+  dataset_id: number;
+  dataset_name: string;
+  study_id: number | null;
+  modality: string | null;
+  match_type: 'dataset' | 'feature';
+  matched_fields: DatasetMatchField[];
+}
+
+interface MeasurementType {
+  measurement_type: string;
+  count: number;
+}
+
+interface MeasurementInfo {
+  total_datasets: number;
+  modality_counts: Record<string, number>;
+  measurement_types: MeasurementType[];
+}
+
+interface MatrixInfo {
+  total_datasets: number;
+  datasets_with_accessions: number;
+  accession_sources: string[];
+  modalities_present: string[];
+}
+
+interface ModalityEntry {
+  modality: string;
+  count: number;
+}
+
+interface TissueEntry {
+  tissue: string;
+  count: number;
+}
+
+interface MatchSummary {
+  total_studies: number;
+  total_dataset_matches: number;
+  total_datasets: number;
+}
+
 interface SearchResponse {
+  query: string;
   data: StudySummary[];
   next_cursor: number | null;
+  match_summary?: MatchSummary;
+  dataset_matches?: DatasetMatch[];
+  measurement_info?: MeasurementInfo;
+  matrix_info?: MatrixInfo;
+  modality_distribution?: ModalityEntry[];
+  tissue_distribution?: TissueEntry[];
 }
 
 interface TimepointTrajectory {
@@ -540,11 +595,24 @@ function StudiesSearchPanelInner() {
   const visibleStudies = filteredStudies.slice(0, visibleCount);
   const hasMore = visibleCount < filteredStudies.length;
 
-  // ── Derived chart data ────────────────────────────────────────────────────
-  const modalityCounts = useMemo(
-    () => topEntries(countByKey(allStudies, 'modality')),
-    [allStudies],
-  );
+  // ── Enriched data from backend (preferred) with client-side fallbacks ──────
+  // Modality distribution: prefer backend dataset-level data, fall back to ontology
+  const modalityCounts = useMemo(() => {
+    const backendDist = searchData?.modality_distribution;
+    if (backendDist && backendDist.length > 0) {
+      return backendDist.map(({ modality, count }) => ({ name: modality, count }));
+    }
+    return topEntries(countByKey(allStudies, 'modality'));
+  }, [searchData, allStudies]);
+
+  // Tissue distribution: prefer backend data, fall back to ontology
+  const tissueCounts = useMemo(() => {
+    const backendDist = searchData?.tissue_distribution;
+    if (backendDist && backendDist.length > 0) {
+      return backendDist.slice(0, 8).map(({ tissue, count }) => ({ name: tissue, count }));
+    }
+    return topEntries(countByKey(allStudies, 'tissue'));
+  }, [searchData, allStudies]);
 
   const secondFacet = useMemo(
     () =>
@@ -554,10 +622,13 @@ function StudiesSearchPanelInner() {
     [allStudies],
   );
 
-  const secondChartEntries = useMemo(
-    () => topEntries(countByKey(allStudies, secondFacet.key)),
-    [allStudies, secondFacet.key],
-  );
+  const secondChartEntries = useMemo(() => {
+    // If we have tissue data from the backend, use it for the tissue facet
+    if (secondFacet.key === 'tissue' && tissueCounts.length > 0) {
+      return tissueCounts;
+    }
+    return topEntries(countByKey(allStudies, secondFacet.key));
+  }, [allStudies, secondFacet.key, tissueCounts]);
 
   const trajectoryChartSeries = useMemo(() => {
     if (!trajectoryData || trajectoryData.results.length === 0) return null;
@@ -593,15 +664,37 @@ function StudiesSearchPanelInner() {
     return { lines, points };
   }, [trajectoryData]);
 
-  const measurementSummary = useMemo(
-    () => ({
+  // Measurement info: prefer backend data, fall back to ontology-derived
+  const measurementSummary = useMemo(() => {
+    const backendMi = searchData?.measurement_info;
+    if (backendMi) {
+      return {
+        organisms: countByKey(allStudies, 'organism_name'),
+        modalities: backendMi.modality_counts,
+        measurementTypes: backendMi.measurement_types,
+        totalDatasets: backendMi.total_datasets,
+      };
+    }
+    return {
       organisms: countByKey(allStudies, 'organism_name'),
       modalities: countByKey(allStudies, 'modality'),
-    }),
-    [allStudies],
-  );
+      measurementTypes: [] as MeasurementType[],
+      totalDatasets: 0,
+    };
+  }, [searchData, allStudies]);
 
+  // Matrix info: prefer backend data
   const matrixSummary = useMemo(() => {
+    const backendMxi = searchData?.matrix_info;
+    if (backendMxi) {
+      return {
+        totalStudies: searchData?.match_summary?.total_studies ?? allStudies.length,
+        totalDatasets: backendMxi.total_datasets,
+        withAccessions: backendMxi.datasets_with_accessions,
+        accessionSources: backendMxi.accession_sources.join(', ') || '—',
+        modalitiesPresent: backendMxi.modalities_present.join(', ') || '—',
+      };
+    }
     const withAccessions = allStudies.filter(
       (s) => s.accessions && Object.keys(s.accessions).length > 0,
     );
@@ -610,10 +703,16 @@ function StudiesSearchPanelInner() {
     ];
     return {
       totalStudies: allStudies.length,
+      totalDatasets: 0,
       withAccessions: withAccessions.length,
       accessionSources: accTypes.join(', ') || '—',
+      modalitiesPresent: '—',
     };
-  }, [allStudies]);
+  }, [searchData, allStudies]);
+
+  // Dataset matches from backend (capped for display)
+  const datasetMatches = searchData?.dataset_matches ?? [];
+  const matchSummary = searchData?.match_summary;
 
   // ── Render ─────────────────────────────────────────────────────────────────
   return (
@@ -715,7 +814,7 @@ function StudiesSearchPanelInner() {
             )}
 
             {/* Empty */}
-            {searchSuccess && !searchFetching && allStudies.length === 0 && (
+            {searchSuccess && !searchFetching && allStudies.length === 0 && datasetMatches.length === 0 && (
               <div
                 role="status"
                 className="rounded-lg border border-gray-200 bg-gray-50 p-6 text-center text-sm text-gray-500"
@@ -725,8 +824,29 @@ function StudiesSearchPanelInner() {
             )}
 
             {/* Results */}
-            {allStudies.length > 0 && (
+            {(allStudies.length > 0 || datasetMatches.length > 0) && (
               <div className="space-y-5">
+
+                {/* ── Search summary header ──────────────────────────────── */}
+                {matchSummary && (
+                  <div className="rounded-lg border border-emerald-100 bg-emerald-50 px-4 py-3 flex flex-wrap gap-x-6 gap-y-1 text-xs text-emerald-800">
+                    <span>
+                      Query: <span className="font-semibold">&ldquo;{committedQuery}&rdquo;</span>
+                    </span>
+                    <span>
+                      Studies: <span className="font-semibold">{matchSummary.total_studies}</span>
+                    </span>
+                    <span>
+                      Datasets: <span className="font-semibold">{matchSummary.total_datasets}</span>
+                    </span>
+                    {matchSummary.total_dataset_matches > 0 && (
+                      <span>
+                        Dataset matches:{' '}
+                        <span className="font-semibold">{matchSummary.total_dataset_matches}</span>
+                      </span>
+                    )}
+                  </div>
+                )}
 
                 {/* Active cross-filter badge */}
                 {activeFilter && (
@@ -755,7 +875,7 @@ function StudiesSearchPanelInner() {
                     id="search-results-heading"
                     className="text-sm font-semibold text-gray-700 mb-2"
                   >
-                    Matched Studies{' '}
+                    Studies{' '}
                     <span className="font-normal text-gray-400">
                       ({filteredStudies.length}
                       {!activeFilter && searchData?.next_cursor != null ? '+' : ''})
@@ -799,22 +919,89 @@ function StudiesSearchPanelInner() {
                   )}
                 </section>
 
+                {/* ── Dataset matches (provenance) ────────────────────────── */}
+                {datasetMatches.length > 0 && (
+                  <section aria-labelledby="dataset-matches-heading">
+                    <h2
+                      id="dataset-matches-heading"
+                      className="text-sm font-semibold text-gray-700 mb-2"
+                    >
+                      Dataset Matches{' '}
+                      <span className="font-normal text-gray-400">
+                        ({datasetMatches.length}
+                        {(matchSummary?.total_dataset_matches ?? 0) > datasetMatches.length
+                          ? '+'
+                          : ''}
+                        )
+                      </span>
+                    </h2>
+                    <ul className="space-y-1.5">
+                      {datasetMatches.slice(0, 12).map((dm) => (
+                        <li
+                          key={`${dm.match_type}-${dm.dataset_id}-${dm.matched_fields[0]?.field}`}
+                          className="flex flex-wrap items-start gap-2 px-3 py-2 bg-white rounded-lg border border-gray-200 text-xs"
+                        >
+                          <span
+                            className={`shrink-0 px-1.5 py-0.5 rounded-full text-[10px] font-medium uppercase tracking-wide ${
+                              dm.match_type === 'feature'
+                                ? 'bg-indigo-100 text-indigo-700'
+                                : 'bg-teal-100 text-teal-700'
+                            }`}
+                          >
+                            {dm.match_type === 'feature' ? 'feature' : 'dataset'}
+                          </span>
+                          <span className="font-medium text-gray-800 truncate max-w-[200px]">
+                            {dm.dataset_name}
+                          </span>
+                          {dm.modality && (
+                            <span className="text-gray-400">({dm.modality})</span>
+                          )}
+                          {dm.matched_fields.map((mf) => (
+                            <span key={mf.field} className="text-gray-500 italic truncate max-w-[240px]">
+                              {mf.field}: &ldquo;{mf.snippet}&rdquo;
+                            </span>
+                          ))}
+                        </li>
+                      ))}
+                    </ul>
+                    {datasetMatches.length > 12 && (
+                      <p className="mt-1 text-xs text-gray-400 text-center">
+                        Showing 12 of {datasetMatches.length} dataset matches.
+                      </p>
+                    )}
+                  </section>
+                )}
+
                 {/* ── Measurement + Matrix info ────────────────────────────── */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <InfoCard title="Measurement Info">
+                    <KVRow label="Datasets in results" value={measurementSummary.totalDatasets} />
                     {Object.keys(measurementSummary.modalities).length > 0 ? (
-                      Object.entries(measurementSummary.modalities).map(([mod, n]) => (
-                        <KVRow
-                          key={mod}
-                          label={mod}
-                          value={`${n} stud${n === 1 ? 'y' : 'ies'}`}
-                        />
-                      ))
+                      <>
+                        <div className="mt-2 pt-2 border-t border-gray-100">
+                          <p className="text-xs font-medium text-gray-500 mb-1">By modality</p>
+                          {Object.entries(measurementSummary.modalities).map(([mod, n]) => (
+                            <KVRow
+                              key={mod}
+                              label={mod}
+                              value={`${n} dataset${n === 1 ? '' : 's'}`}
+                            />
+                          ))}
+                        </div>
+                      </>
                     ) : (
-                      <p className="text-xs text-gray-400">No modality info available.</p>
+                      <p className="text-xs text-gray-400 mt-1">No modality info available.</p>
+                    )}
+                    {measurementSummary.measurementTypes.length > 0 && (
+                      <div className="mt-2 pt-2 border-t border-gray-100">
+                        <p className="text-xs font-medium text-gray-500 mb-1">Measurement types</p>
+                        {measurementSummary.measurementTypes.map((mt) => (
+                          <KVRow key={mt.measurement_type} label={mt.measurement_type} value={mt.count} />
+                        ))}
+                      </div>
                     )}
                     {Object.keys(measurementSummary.organisms).length > 0 && (
-                      <div className="mt-3 pt-2 border-t border-gray-100">
+                      <div className="mt-2 pt-2 border-t border-gray-100">
                         <p className="text-xs font-medium text-gray-500 mb-1">Organisms</p>
                         {Object.entries(measurementSummary.organisms).map(([org, n]) => (
                           <KVRow key={org} label={org} value={n} />
@@ -825,9 +1012,13 @@ function StudiesSearchPanelInner() {
 
                   <InfoCard title="Matrix Info">
                     <KVRow label="Studies matched" value={matrixSummary.totalStudies} />
+                    <KVRow label="Datasets total" value={matrixSummary.totalDatasets} />
                     <KVRow label="With public accessions" value={matrixSummary.withAccessions} />
                     {matrixSummary.accessionSources !== '—' && (
                       <KVRow label="Repositories" value={matrixSummary.accessionSources} />
+                    )}
+                    {matrixSummary.modalitiesPresent !== '—' && (
+                      <KVRow label="Modalities" value={matrixSummary.modalitiesPresent} />
                     )}
                     {(trajectoryData?.total_datasets ?? 0) > 0 && (
                       <KVRow
@@ -913,7 +1104,7 @@ function StudiesSearchPanelInner() {
                     )}
                   </ChartCard>
 
-                  {/* Chart 2: Trajectory line chart (feature found) or ontology bar chart */}
+                  {/* Chart 2: Trajectory line chart (feature found), Tissue Distribution, or ontology bar chart */}
                   {trajectoryChartSeries != null ? (
                     <ChartCard
                       title={`Expression Trajectory: ${trajectoryData?.feature_name ?? 'Feature'}`}
@@ -957,6 +1148,86 @@ function StudiesSearchPanelInner() {
                           ))}
                         </LineChart>
                       </ResponsiveContainer>
+                    </ChartCard>
+                  ) : tissueCounts.length > 0 ? (
+                    <ChartCard
+                      title="Tissue Distribution"
+                      subtitle="Studies by tissue — click a bar or pill to filter"
+                      ariaLabel="Tissue distribution: bar chart showing study count per tissue, with keyboard-accessible filter pills below"
+                    >
+                      {trajectoryFetching && (
+                        <div className="flex items-center justify-center py-8">
+                          <Spinner />
+                        </div>
+                      )}
+                      {!trajectoryFetching && trajectoryIsError && (
+                        <p
+                          role="note"
+                          className="text-xs text-amber-600 bg-amber-50 border border-amber-200 rounded-md px-3 py-2 mb-3"
+                        >
+                          {trajectoryError?.message ?? 'Could not load feature trajectory.'}
+                        </p>
+                      )}
+                      {!trajectoryFetching && (
+                        <>
+                          <ResponsiveContainer width="100%" height={180}>
+                            <BarChart
+                              data={tissueCounts}
+                              margin={{ top: 4, right: 8, left: -20, bottom: 4 }}
+                            >
+                              <CartesianGrid
+                                strokeDasharray="3 3"
+                                stroke="#e5e7eb"
+                                vertical={false}
+                              />
+                              <XAxis
+                                dataKey="name"
+                                tick={{ fontSize: 10, fill: '#374151' }}
+                                axisLine={false}
+                                tickLine={false}
+                              />
+                              <YAxis
+                                allowDecimals={false}
+                                tick={{ fontSize: 11, fill: '#374151' }}
+                                axisLine={false}
+                                tickLine={false}
+                              />
+                              <Tooltip
+                                contentStyle={CHART_TOOLTIP_STYLE}
+                                cursor={{ fill: '#eef2ff' }}
+                              />
+                              <Bar
+                                dataKey="count"
+                                radius={[4, 4, 0, 0]}
+                                maxBarSize={48}
+                                style={{ cursor: 'pointer' }}
+                                onClick={(d: { name: string }) =>
+                                  toggleFilter({ key: 'tissue', value: d.name, label: 'Tissue' })
+                                }
+                              >
+                                {tissueCounts.map((entry) => (
+                                  <Cell
+                                    key={entry.name}
+                                    fill={
+                                      activeFilter?.key === 'tissue' &&
+                                      activeFilter.value === entry.name
+                                        ? '#4f46e5'
+                                        : '#6366f1'
+                                    }
+                                  />
+                                ))}
+                              </Bar>
+                            </BarChart>
+                          </ResponsiveContainer>
+                          <AccessibleFilterPills
+                            facetKey="tissue"
+                            facetLabel="Tissue"
+                            entries={tissueCounts}
+                            activeFilter={activeFilter}
+                            onToggle={toggleFilter}
+                          />
+                        </>
+                      )}
                     </ChartCard>
                   ) : (
                     <ChartCard

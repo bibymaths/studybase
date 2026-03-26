@@ -732,16 +732,18 @@ _ONTOLOGY_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 @app.get("/search", response_model=Dict[str, Any])
 async def search_studies(
         request: Request,
-        q: Optional[str] = Query(None, description="Full-text search query applied to study name and description"),
+        q: Optional[str] = Query(None, description="Full-text search query applied to study name, description, and dataset-level content"),
         limit: int = Query(50, gt=0, le=100),
         cursor: Optional[int] = Query(None),
         session: AsyncSession = Depends(get_session),
 ):
-    """Semantic search over studies.
+    """Global search across studies and dataset-level content.
 
-    **Full-text search** (``q``) uses a pre-computed ``tsvector`` (PostgreSQL)
-    for efficient full-text matching over study name and description, falling
-    back to an ILIKE scan on other engines (e.g., SQLite used in tests).
+    **Full-text search** (``q``) matches against:
+    - study name and description (via tsvector on PostgreSQL, ILIKE on SQLite)
+    - study ontology term values
+    - dataset name, description, and modality
+    - feature names within datasets
 
     **Ontology filters** — any extra query parameter that is *not* one of
     ``q``, ``limit``, or ``cursor`` is treated as an exact-match filter on a
@@ -751,7 +753,9 @@ async def search_studies(
 
     Multiple ontology filters are combined with AND semantics.
 
-    Returns paginated, lightweight :class:`schemas.StudySummary` objects.
+    Returns paginated :class:`schemas.StudySummary` objects plus enriched
+    result summaries: ``dataset_matches``, ``measurement_info``,
+    ``matrix_info``, ``modality_distribution``, and ``tissue_distribution``.
     """
     reserved = {"q", "limit", "cursor"}
     ontology_filters: Dict[str, str] = {
@@ -768,47 +772,34 @@ async def search_studies(
                 detail=f"Invalid ontology filter key: {key!r}. Keys must match [A-Za-z_][A-Za-z0-9_]*.",
             )
 
-    stmt = select(models.Study).where(models.Study.is_deleted.is_(False))
-
-    # Determine the underlying database dialect without acquiring a new connection.
-    # session.get_bind() returns the bound engine (AsyncEngine in production,
-    # AsyncEngine wrapping aiosqlite in tests) – accessing .dialect is a pure
-    # attribute lookup with no I/O.
     is_postgres = session.get_bind().dialect.name == "postgresql"
 
-    # Full-text search filter.
+    # ── Study-level search ────────────────────────────────────────────────────
+    study_stmt = select(models.Study).where(models.Study.is_deleted.is_(False))
+
     if q:
         if is_postgres:
-            # Use the pre-computed tsvector column (indexed via GIN) for fast FTS.
-            stmt = stmt.where(
+            study_stmt = study_stmt.where(
                 models.Study.search_vector.op("@@")(
                     func.plainto_tsquery("english", q)
                 )
             )
         else:
-            # SQLite fallback: simple case-insensitive substring match.
             like_q = f"%{q.lower()}%"
-            stmt = stmt.where(
+            study_stmt = study_stmt.where(
                 or_(
                     models.Study.name.ilike(like_q),
                     models.Study.description.ilike(like_q),
                 )
             )
 
-    # JSONB ontology exact-match filters.
     for key, value in ontology_filters.items():
         if is_postgres:
-            # Use JSONB containment (@>) so the GIN index on ontology is used.
-            # This matches string values directly; numeric values stored as JSON
-            # numbers are also matched because @> uses JSON equality semantics.
-            stmt = stmt.where(models.Study.ontology.op("@>")(
+            study_stmt = study_stmt.where(models.Study.ontology.op("@>")(
                 func.cast({key: value}, models.Study.ontology.type)
             ))
         else:
-            # SQLite: json_extract may return numeric types for numeric JSON values.
-            # Cast the extracted value to text so that string query params always match,
-            # mirroring PostgreSQL's ->> text extraction semantics.
-            stmt = stmt.where(
+            study_stmt = study_stmt.where(
                 func.cast(
                     func.json_extract(models.Study.ontology, f"$.{key}"),
                     String,
@@ -817,22 +808,212 @@ async def search_studies(
 
     # Cursor-based pagination.
     if cursor is not None:
-        stmt = stmt.where(models.Study.id > cursor)
-    stmt = stmt.order_by(asc(models.Study.id)).limit(limit + 1)
+        study_stmt = study_stmt.where(models.Study.id > cursor)
+    study_stmt = study_stmt.order_by(asc(models.Study.id)).limit(limit + 1)
 
-    result = await session.execute(stmt)
-    items = result.scalars().all()
+    study_result = await session.execute(study_stmt)
+    study_items = study_result.scalars().all()
 
     next_cursor = None
-    if len(items) > limit:
-        # We fetched one extra item to detect that there is a next page.
-        # Set the cursor to the last *returned* item and drop only the extra one.
-        next_cursor = items[limit - 1].id
-        items = items[:limit]
+    if len(study_items) > limit:
+        next_cursor = study_items[limit - 1].id
+        study_items = study_items[:limit]
+
+    study_ids_from_studies = {s.id for s in study_items}
+
+    # ── Dataset-level pattern search (across all studies) ────────────────────
+    # When a query is present, search datasets and features for pattern matches
+    # so the result set covers dataset-level content across all studies.
+    dataset_matches: List[Dict[str, Any]] = []
+    extra_study_ids: set = set()
+
+    if q:
+        like_q = f"%{q.lower()}%"
+
+        # Search datasets: name, description, modality
+        ds_stmt = (
+            select(models.Dataset)
+            .where(
+                models.Dataset.is_deleted.is_(False),
+                or_(
+                    models.Dataset.name.ilike(like_q),
+                    models.Dataset.description.ilike(like_q),
+                    models.Dataset.modality.ilike(like_q),
+                ),
+            )
+            .order_by(asc(models.Dataset.id))
+            .limit(200)
+        )
+        ds_result = await session.execute(ds_stmt)
+        matched_datasets = ds_result.scalars().all()
+
+        for ds in matched_datasets:
+            matched_fields = []
+            if ds.name and q.lower() in ds.name.lower():
+                matched_fields.append({"field": "dataset_name", "snippet": ds.name})
+            if ds.description and q.lower() in ds.description.lower():
+                matched_fields.append({"field": "dataset_description", "snippet": ds.description[:200]})
+            if ds.modality and q.lower() in ds.modality.lower():
+                matched_fields.append({"field": "modality", "snippet": ds.modality})
+            dataset_matches.append({
+                "dataset_id": ds.id,
+                "dataset_name": ds.name,
+                "study_id": ds.study_id,
+                "modality": ds.modality,
+                "match_type": "dataset",
+                "matched_fields": matched_fields,
+            })
+            if ds.study_id is not None:
+                extra_study_ids.add(ds.study_id)
+
+        # Search features: name across all datasets
+        feat_stmt = (
+            select(models.Feature, models.Dataset.study_id, models.Dataset.name.label("dataset_name"), models.Dataset.modality)
+            .join(models.Dataset, models.Feature.dataset_id == models.Dataset.id)
+            .where(
+                models.Dataset.is_deleted.is_(False),
+                models.Feature.name.ilike(like_q),
+            )
+            .order_by(asc(models.Feature.id))
+            .limit(200)
+        )
+        feat_result = await session.execute(feat_stmt)
+        feat_rows = feat_result.all()
+
+        # Deduplicate by dataset to avoid flooding the matches list
+        seen_feat_datasets: set = set()
+        for row in feat_rows:
+            feat = row[0]
+            study_id = row[1]
+            ds_name = row[2]
+            modality = row[3]
+            key_tuple = (feat.dataset_id, feat.name[:50])
+            if key_tuple not in seen_feat_datasets:
+                seen_feat_datasets.add(key_tuple)
+                dataset_matches.append({
+                    "dataset_id": feat.dataset_id,
+                    "dataset_name": ds_name,
+                    "study_id": study_id,
+                    "modality": modality,
+                    "match_type": "feature",
+                    "matched_fields": [{"field": "feature_name", "snippet": feat.name}],
+                })
+                if study_id is not None:
+                    extra_study_ids.add(study_id)
+
+    # ── Collect all matched study IDs ────────────────────────────────────────
+    all_matched_study_ids = study_ids_from_studies | extra_study_ids
+
+    # Fetch any extra studies found via dataset/feature matches (not already in paginated list)
+    extra_studies: List[models.Study] = []
+    extra_ids_to_fetch = extra_study_ids - study_ids_from_studies
+    if extra_ids_to_fetch:
+        extra_stmt = select(models.Study).where(
+            models.Study.is_deleted.is_(False),
+            models.Study.id.in_(extra_ids_to_fetch),
+        )
+        extra_result = await session.execute(extra_stmt)
+        extra_studies = list(extra_result.scalars().all())
+
+    all_studies = list(study_items) + extra_studies
+
+    # ── Aggregate summaries from matched studies ──────────────────────────────
+    # Fetch all non-archived datasets belonging to matched studies for aggregation.
+    agg_datasets: List[models.Dataset] = []
+    if all_matched_study_ids:
+        agg_ds_stmt = (
+            select(models.Dataset)
+            .where(
+                models.Dataset.study_id.in_(all_matched_study_ids),
+                models.Dataset.is_deleted.is_(False),
+                models.Dataset.is_archived.is_(False),
+            )
+        )
+        agg_ds_result = await session.execute(agg_ds_stmt)
+        agg_datasets = list(agg_ds_result.scalars().all())
+
+    # Modality distribution — from actual datasets
+    modality_counts: Dict[str, int] = {}
+    for ds in agg_datasets:
+        if ds.modality:
+            modality_counts[ds.modality] = modality_counts.get(ds.modality, 0) + 1
+
+    modality_distribution = [
+        {"modality": k, "count": v}
+        for k, v in sorted(modality_counts.items(), key=lambda x: -x[1])
+    ]
+
+    # Tissue distribution — from study ontology
+    tissue_counts: Dict[str, int] = {}
+    for study in all_studies:
+        ont = study.ontology or {}
+        tissue = ont.get("tissue")
+        if tissue:
+            t = str(tissue)
+            tissue_counts[t] = tissue_counts.get(t, 0) + 1
+
+    tissue_distribution = [
+        {"tissue": k, "count": v}
+        for k, v in sorted(tissue_counts.items(), key=lambda x: -x[1])
+    ]
+
+    # Measurement info — distinct measurement types across matched datasets
+    measurement_info: Dict[str, Any] = {
+        "total_datasets": len(agg_datasets),
+        "modality_counts": modality_counts,
+    }
+    if agg_datasets:
+        ds_ids = [ds.id for ds in agg_datasets]
+        mtype_stmt = (
+            select(models.Measurement.measurement_type, func.count(models.Measurement.id).label("cnt"))
+            .where(
+                models.Measurement.feature_id.in_(
+                    select(models.Feature.id).where(models.Feature.dataset_id.in_(ds_ids))
+                ),
+                models.Measurement.is_deleted.is_(False),
+            )
+            .group_by(models.Measurement.measurement_type)
+            .order_by(asc(models.Measurement.measurement_type))
+        )
+        mtype_result = await session.execute(mtype_stmt)
+        measurement_types = [
+            {"measurement_type": row[0] or "unspecified", "count": row[1]}
+            for row in mtype_result.all()
+        ]
+        measurement_info["measurement_types"] = measurement_types
+    else:
+        measurement_info["measurement_types"] = []
+
+    # Matrix info — dataset-level summary
+    matrix_info = {
+        "total_datasets": len(agg_datasets),
+        "datasets_with_accessions": sum(
+            1 for s in all_studies
+            if s.accessions and len(s.accessions) > 0
+        ),
+        "accession_sources": sorted({
+            src
+            for s in all_studies
+            if s.accessions
+            for src in s.accessions.keys()
+        }),
+        "modalities_present": sorted(modality_counts.keys()),
+    }
 
     return {
-        "data": [schemas.StudySummary.model_validate(item) for item in items],
+        "query": q or "",
+        "data": [schemas.StudySummary.model_validate(item) for item in study_items],
         "next_cursor": next_cursor,
+        "match_summary": {
+            "total_studies": len(all_studies),
+            "total_dataset_matches": len(dataset_matches),
+            "total_datasets": len(agg_datasets),
+        },
+        "dataset_matches": dataset_matches[:100],
+        "measurement_info": measurement_info,
+        "matrix_info": matrix_info,
+        "modality_distribution": modality_distribution,
+        "tissue_distribution": tissue_distribution,
     }
 
 

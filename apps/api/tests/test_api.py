@@ -1052,6 +1052,197 @@ async def test_get_search_cursor_pagination(client: AsyncClient, db_session: Asy
     assert len(all_ids) == len(studies)
 
 
+@pytest.mark.asyncio
+async def test_get_search_returns_enriched_fields(client: AsyncClient, db_session: AsyncSession):
+    """GET /search always returns enriched response fields alongside data."""
+    from datetime import datetime
+
+    study = models.Study(
+        name="Enriched Fields Study",
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    db_session.add(study)
+    await db_session.commit()
+
+    resp = await client.get("/search")
+    assert resp.status_code == 200
+    body = resp.json()
+    # Core paginated list
+    assert "data" in body
+    assert "next_cursor" in body
+    # Enriched search response fields
+    assert "query" in body
+    assert "match_summary" in body
+    assert "dataset_matches" in body
+    assert "measurement_info" in body
+    assert "matrix_info" in body
+    assert "modality_distribution" in body
+    assert "tissue_distribution" in body
+    # match_summary sub-fields
+    ms = body["match_summary"]
+    assert "total_studies" in ms
+    assert "total_dataset_matches" in ms
+    assert "total_datasets" in ms
+
+
+@pytest.mark.asyncio
+async def test_get_search_dataset_level_match(client: AsyncClient, db_session: AsyncSession):
+    """GET /search?q= finds studies via dataset name match even when study name does not match."""
+    from datetime import datetime
+
+    study = models.Study(
+        name="Unrelated Study Name XYZ",
+        description="No match in study",
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    db_session.add(study)
+    await db_session.commit()
+
+    dataset = models.Dataset(
+        study_id=study.id,
+        name="UniqueDatasetAlpha",
+        description="A dataset with a unique token",
+        modality="rna_seq",
+    )
+    db_session.add(dataset)
+    await db_session.commit()
+
+    resp = await client.get("/search?q=uniquedatasetalpha")
+    assert resp.status_code == 200
+    body = resp.json()
+    # The study should appear via dataset match
+    match_study_ids = {s["id"] for s in body["data"]}
+    # dataset_matches should include our dataset
+    dm = body["dataset_matches"]
+    assert any(m["dataset_id"] == dataset.id for m in dm)
+    assert any(m["study_id"] == study.id for m in dm)
+    # match_summary reflects dataset-level matches
+    assert body["match_summary"]["total_dataset_matches"] >= 1
+
+
+@pytest.mark.asyncio
+async def test_get_search_feature_level_match(client: AsyncClient, db_session: AsyncSession):
+    """GET /search?q= finds studies via feature name match."""
+    from datetime import datetime
+
+    study = models.Study(
+        name="Feature Match Study",
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    db_session.add(study)
+    await db_session.commit()
+
+    dataset = models.Dataset(
+        study_id=study.id,
+        name="Some Dataset",
+        modality="proteomics",
+    )
+    db_session.add(dataset)
+    await db_session.commit()
+
+    feature = models.Feature(
+        dataset_id=dataset.id,
+        name="BRCA2_UNIQUE_TOKEN",
+        feature_type="gene",
+    )
+    db_session.add(feature)
+    await db_session.commit()
+
+    resp = await client.get("/search?q=brca2_unique_token")
+    assert resp.status_code == 200
+    body = resp.json()
+    dm = body["dataset_matches"]
+    assert any(m["match_type"] == "feature" and m["study_id"] == study.id for m in dm)
+
+
+@pytest.mark.asyncio
+async def test_get_search_modality_distribution_from_datasets(client: AsyncClient, db_session: AsyncSession):
+    """modality_distribution is derived from actual datasets of matched studies."""
+    from datetime import datetime
+
+    study = models.Study(
+        name="Modality Dist Study",
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    db_session.add(study)
+    await db_session.commit()
+
+    for modality in ("rna_seq", "rna_seq", "proteomics"):
+        db_session.add(models.Dataset(study_id=study.id, name=f"ds_{modality}", modality=modality))
+    await db_session.commit()
+
+    resp = await client.get("/search?q=modality+dist+study")
+    assert resp.status_code == 200
+    body = resp.json()
+    md = body["modality_distribution"]
+    assert isinstance(md, list)
+    modality_names = [e["modality"] for e in md]
+    # rna_seq and proteomics should appear
+    assert "rna_seq" in modality_names
+    assert "proteomics" in modality_names
+    # rna_seq count should be >= proteomics since there are 2 vs 1
+    rna_count = next(e["count"] for e in md if e["modality"] == "rna_seq")
+    pro_count = next(e["count"] for e in md if e["modality"] == "proteomics")
+    assert rna_count >= pro_count
+
+
+@pytest.mark.asyncio
+async def test_get_search_tissue_distribution(client: AsyncClient, db_session: AsyncSession):
+    """tissue_distribution is populated from matched study ontology."""
+    from datetime import datetime
+
+    for tissue in ("liver", "liver", "kidney"):
+        study = models.Study(
+            name=f"Tissue Study {tissue}",
+            ontology={"tissue": tissue},
+            created_at=datetime.utcnow(),
+            updated_at=datetime.utcnow(),
+        )
+        db_session.add(study)
+    await db_session.commit()
+
+    resp = await client.get("/search?q=tissue+study")
+    assert resp.status_code == 200
+    body = resp.json()
+    td = body["tissue_distribution"]
+    assert isinstance(td, list)
+    tissue_names = [e["tissue"] for e in td]
+    assert "liver" in tissue_names
+    assert "kidney" in tissue_names
+
+
+@pytest.mark.asyncio
+async def test_get_search_measurement_info_structure(client: AsyncClient, db_session: AsyncSession):
+    """measurement_info contains expected sub-fields."""
+    from datetime import datetime
+
+    resp = await client.get("/search")
+    assert resp.status_code == 200
+    body = resp.json()
+    mi = body["measurement_info"]
+    assert "total_datasets" in mi
+    assert "modality_counts" in mi
+    assert "measurement_types" in mi
+    assert isinstance(mi["measurement_types"], list)
+
+
+@pytest.mark.asyncio
+async def test_get_search_matrix_info_structure(client: AsyncClient, db_session: AsyncSession):
+    """matrix_info contains expected sub-fields."""
+    resp = await client.get("/search")
+    assert resp.status_code == 200
+    body = resp.json()
+    mxi = body["matrix_info"]
+    assert "total_datasets" in mxi
+    assert "datasets_with_accessions" in mxi
+    assert "accession_sources" in mxi
+    assert "modalities_present" in mxi
+
+
 # ---------------------------------------------------------------------------
 # GET /features/trajectory – Global Gene/Feature Search tests
 # ---------------------------------------------------------------------------
