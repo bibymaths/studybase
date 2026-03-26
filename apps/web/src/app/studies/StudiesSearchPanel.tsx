@@ -385,6 +385,26 @@ function StudiesSearchPanelInner() {
   const [inputValue, setInputValue] = useState(urlQuery);
   const [committedQuery, setCommittedQuery] = useState(urlQuery);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Track URL changes we pushed ourselves so the sync effect ignores them.
+  const ownUrlChangeRef = useRef(false);
+
+  // Sync input + committed state when URL changes externally (back/forward navigation).
+  useEffect(() => {
+    if (ownUrlChangeRef.current) {
+      ownUrlChangeRef.current = false;
+      return;
+    }
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    setInputValue(urlQuery);
+    setCommittedQuery(urlQuery);
+  }, [urlQuery]);
+
+  // Clear any pending debounce timer when the component unmounts.
+  useEffect(() => {
+    return () => {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+    };
+  }, []);
 
   const handleInputChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -400,6 +420,7 @@ function StudiesSearchPanelInner() {
         } else {
           params.delete('q');
         }
+        ownUrlChangeRef.current = true;
         router.replace(`${pathname}?${params.toString()}`, { scroll: false });
       }, DEBOUNCE_MS);
     },
@@ -412,6 +433,7 @@ function StudiesSearchPanelInner() {
     setCommittedQuery('');
     const params = new URLSearchParams(searchParams.toString());
     params.delete('q');
+    ownUrlChangeRef.current = true;
     router.replace(`${pathname}?${params.toString()}`, { scroll: false });
   }, [router, pathname, searchParams]);
 
@@ -476,12 +498,29 @@ function StudiesSearchPanelInner() {
   const allStudies = searchData?.data ?? [];
 
   // ── Trajectory query (with request cancellation) ──────────────────────────
-  const { data: trajectoryData, isFetching: trajectoryFetching } =
-    useQuery<FeatureTrajectoryResponse | null>({
+  const {
+    data: trajectoryData,
+    isFetching: trajectoryFetching,
+    isError: trajectoryIsError,
+    error: trajectoryError,
+  } =
+    useQuery<FeatureTrajectoryResponse | null, Error>({
       queryKey: ['studies-feature-trajectory', committedQuery],
       queryFn: async ({ signal }) => {
         const params = new URLSearchParams({ feature_name: committedQuery });
         const res = await fetch(`/api/features/trajectory?${params.toString()}`, { signal });
+        if (res.status === 400) {
+          // 400 typically means multiple measurement types exist and one must be specified.
+          // Surface this rather than silently falling back to the ontology chart.
+          let errorDetail: string | undefined;
+          try {
+            const body = await res.json() as { detail?: string; message?: string };
+            errorDetail = body.detail ?? body.message;
+          } catch {
+            // ignore JSON parse errors
+          }
+          throw new Error(errorDetail ?? 'Unable to load feature trajectory (bad request).');
+        }
         if (!res.ok) return null;
         return res.json();
       },
@@ -524,6 +563,10 @@ function StudiesSearchPanelInner() {
     if (!trajectoryData || trajectoryData.results.length === 0) return null;
     const lines: { key: string; color: string }[] = [];
     const pointMap: Record<string, Record<string, number | null>> = {};
+    // Track average insertion index per timepoint label to produce a stable sort order
+    // even when datasets have different or overlapping timepoint label sets.
+    const labelIndexSum: Record<string, number> = {};
+    const labelIndexCount: Record<string, number> = {};
 
     for (const study of trajectoryData.results) {
       for (const dataset of study.datasets) {
@@ -531,14 +574,22 @@ function StudiesSearchPanelInner() {
         if (!lines.find((l) => l.key === seriesKey)) {
           lines.push({ key: seriesKey, color: LINE_COLORS[lines.length % LINE_COLORS.length] });
         }
-        for (const tp of dataset.trajectory) {
+        dataset.trajectory.forEach((tp, i) => {
           if (!pointMap[tp.timepoint_label]) pointMap[tp.timepoint_label] = {};
           pointMap[tp.timepoint_label][seriesKey] = tp.normalized_value ?? tp.mean_value ?? null;
-        }
+          labelIndexSum[tp.timepoint_label] = (labelIndexSum[tp.timepoint_label] ?? 0) + i;
+          labelIndexCount[tp.timepoint_label] = (labelIndexCount[tp.timepoint_label] ?? 0) + 1;
+        });
       }
     }
 
-    const points = Object.entries(pointMap).map(([label, vals]) => ({ label, ...vals }));
+    const points = Object.entries(pointMap)
+      .map(([label, vals]) => ({ label, ...vals }))
+      .sort((a, b) => {
+        const avgA = (labelIndexSum[a.label] ?? 0) / (labelIndexCount[a.label] ?? 1);
+        const avgB = (labelIndexSum[b.label] ?? 0) / (labelIndexCount[b.label] ?? 1);
+        return avgA - avgB;
+      });
     return { lines, points };
   }, [trajectoryData]);
 
@@ -905,11 +956,25 @@ function StudiesSearchPanelInner() {
                       subtitle={`Studies by ${secondFacet.label.toLowerCase()} — click a bar or pill to filter`}
                       ariaLabel={`${secondFacet.label} distribution: bar chart with keyboard-accessible filter pills`}
                     >
-                      {trajectoryFetching ? (
+                      {/* Loading spinner */}
+                      {trajectoryFetching && (
                         <div className="flex items-center justify-center py-8">
                           <Spinner />
                         </div>
-                      ) : secondChartEntries.length > 0 ? (
+                      )}
+
+                      {/* 400-error hint (e.g., multiple measurement types — user action needed) */}
+                      {!trajectoryFetching && trajectoryIsError && (
+                        <p
+                          role="note"
+                          className="text-xs text-amber-600 bg-amber-50 border border-amber-200 rounded-md px-3 py-2 mb-3"
+                        >
+                          {trajectoryError?.message ?? 'Could not load feature trajectory.'}
+                        </p>
+                      )}
+
+                      {/* Ontology distribution chart (shown when trajectory is unavailable/errored) */}
+                      {!trajectoryFetching && (secondChartEntries.length > 0 ? (
                         <>
                           <ResponsiveContainer width="100%" height={180}>
                             <BarChart
@@ -973,10 +1038,12 @@ function StudiesSearchPanelInner() {
                           />
                         </>
                       ) : (
-                        <p className="text-xs text-gray-400 py-8 text-center">
-                          No {secondFacet.label.toLowerCase()} data in these results.
-                        </p>
-                      )}
+                        !trajectoryIsError && (
+                          <p className="text-xs text-gray-400 py-8 text-center">
+                            No {secondFacet.label.toLowerCase()} data in these results.
+                          </p>
+                        )
+                      ))}
                     </ChartCard>
                   )}
                 </div>
