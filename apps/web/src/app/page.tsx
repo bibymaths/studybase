@@ -1,4 +1,4 @@
-import { FlickeringGrid } from "@/registry/magicui/flickering-grid";
+import { LandingParticlesBackground } from "@/components/shared/LandingParticlesBackground";
 import CreatorProfile from "@/components/shared/CreatorProfile";
 import Link from "next/link";
 
@@ -7,18 +7,11 @@ export default function HomePage() {
     <main className="flex flex-col">
       {/* ── Hero Section ───────────────────────────────── */}
       <section className="relative flex min-h-[calc(100vh-4rem)] items-center justify-center overflow-hidden">
-        {/* Flickering grid background */}
+        {/* Particles background */}
         <div className="absolute inset-0 z-0">
-          <FlickeringGrid
-            className="h-full w-full"
-            squareSize={4}
-            gridGap={6}
-            flickerChance={0.15}
-            color="rgb(99, 102, 241)"
-            maxOpacity={0.25}
-          />
+          <LandingParticlesBackground />
           {/* Gradient overlay so text is readable */}
-          <div className="absolute inset-0 bg-gradient-to-b from-white/60 via-white/80 to-white dark:from-gray-950/60 dark:via-gray-950/80 dark:to-gray-950" />
+          <div className="absolute inset-0 bg-gradient-to-b from-white/70 via-white/80 to-white dark:from-gray-950/70 dark:via-gray-950/80 dark:to-gray-950" />
         </div>
 
         {/* Hero content */}
