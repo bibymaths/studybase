@@ -91,37 +91,54 @@ async def audit_storage(clean_orphans: bool) -> None:
         bind=engine, expire_on_commit=False, class_=AsyncSession
     )
 
-    async with session_factory() as session:
-        # ------------------------------------------------------------------ #
-        # Load all registered file paths from the database
-        # ------------------------------------------------------------------ #
-        result = await session.execute(select(models.File.path))
-        db_paths: set[Path] = {Path(row[0]).resolve() for row in result.all()}
-
-    await engine.dispose()
+    try:
+        async with session_factory() as session:
+            # ------------------------------------------------------------------ #
+            # Load all registered file paths from the database
+            # ------------------------------------------------------------------ #
+            result = await session.execute(select(models.File.path))
+            db_paths: set[Path] = {Path(row[0]).resolve() for row in result.all()}
+    finally:
+        await engine.dispose()
 
     logger.info(
         "Loaded %d file path(s) from the database.", len(db_paths)
     )
 
     # ---------------------------------------------------------------------- #
-    # Recursively scan the storage directory
+    # Recursively scan the storage directory.
+    # Keep the original (non-resolved) path for each file so that if a symlink
+    # is later deleted we remove the symlink itself rather than its target.
+    # Any file whose resolved path escapes STORAGE_DIR (e.g. a symlink pointing
+    # outside the tree) is skipped with a warning.
     # ---------------------------------------------------------------------- #
-    disk_paths: set[Path] = {
-        p.resolve()
-        for p in storage_dir.rglob("*")
-        if p.is_file()
-    }
+    disk_resolved_to_orig: dict[Path, Path] = {}
+    for p in storage_dir.rglob("*"):
+        if not p.is_file():
+            continue
+        resolved = p.resolve()
+        try:
+            resolved.relative_to(storage_dir)
+        except ValueError:
+            logger.warning(
+                "Skipping file outside storage root (symlink target?): %s -> %s",
+                p,
+                resolved,
+            )
+            continue
+        disk_resolved_to_orig[resolved] = p
+
+    disk_paths_resolved: set[Path] = set(disk_resolved_to_orig.keys())
 
     logger.info(
-        "Found %d file(s) on disk under %s.", len(disk_paths), storage_dir
+        "Found %d file(s) on disk under %s.", len(disk_paths_resolved), storage_dir
     )
 
     # ---------------------------------------------------------------------- #
     # Cross-reference
     # ---------------------------------------------------------------------- #
-    missing_from_disk = db_paths - disk_paths
-    orphaned_on_disk = disk_paths - db_paths
+    missing_from_disk = db_paths - disk_paths_resolved
+    orphaned_resolved = disk_paths_resolved - db_paths
 
     if missing_from_disk:
         for path in sorted(missing_from_disk):
@@ -131,26 +148,28 @@ async def audit_storage(clean_orphans: bool) -> None:
     else:
         logger.info("No missing files detected (all DB entries exist on disk).")
 
-    if orphaned_on_disk:
-        for path in sorted(orphaned_on_disk):
-            logger.warning("Orphaned file (no DB entry): %s", path)
+    if orphaned_resolved:
+        for resolved in sorted(orphaned_resolved):
+            logger.warning(
+                "Orphaned file (no DB entry): %s", disk_resolved_to_orig[resolved]
+            )
     else:
         logger.info("No orphaned files detected (all disk files are registered in DB).")
 
     logger.info(
         "Audit summary — missing from disk: %d | orphaned on disk: %d",
         len(missing_from_disk),
-        len(orphaned_on_disk),
+        len(orphaned_resolved),
     )
 
     # ---------------------------------------------------------------------- #
     # Optional interactive cleanup of orphaned files
     # ---------------------------------------------------------------------- #
-    if clean_orphans and orphaned_on_disk:
+    if clean_orphans and orphaned_resolved:
         print()
         answer = input(
             f"Are you sure you want to permanently delete "
-            f"{len(orphaned_on_disk)} orphaned file(s)? [yes/no]: "
+            f"{len(orphaned_resolved)} orphaned file(s)? [yes/no]: "
         ).strip().lower()
 
         if answer != "yes":
@@ -158,17 +177,18 @@ async def audit_storage(clean_orphans: bool) -> None:
             return
 
         deleted = 0
-        for path in sorted(orphaned_on_disk):
+        for resolved in sorted(orphaned_resolved):
+            orig_path = disk_resolved_to_orig[resolved]
             try:
-                path.unlink()
+                orig_path.unlink()
                 deleted += 1
-                logger.info("Deleted orphaned file: %s", path)
+                logger.info("Deleted orphaned file: %s", orig_path)
             except OSError as exc:
-                logger.error("Could not delete %s: %s", path, exc)
+                logger.error("Could not delete %s: %s", orig_path, exc)
 
         logger.info("Deleted %d orphaned file(s).", deleted)
 
-    elif clean_orphans and not orphaned_on_disk:
+    elif clean_orphans and not orphaned_resolved:
         logger.info("--clean-orphans flag set, but no orphaned files to remove.")
 
 

@@ -452,7 +452,7 @@ The script will:
 
 1. Print the study title so you can confirm you have the right record.
 2. Prompt you to **type the exact numeric `study_id`** to confirm. Any typo aborts immediately.
-3. Delete the database row inside an atomic transaction (SQLAlchemy cascades the deletion to all child tables).
+3. Delete the database row inside an atomic transaction; the database enforces cascading deletion to all related child tables via `ON DELETE CASCADE` foreign keys.
 4. Only after the commit succeeds, delete the physical files from disk.
 
 **Example:**
@@ -522,13 +522,13 @@ Type `yes` to proceed. Any other answer aborts without deleting anything.
 
 The script lives in the **repository root** and is run from the **host** (not inside a container).
 
-**Standard run — update query planner statistics (safe, no lock):**
+**Standard run — update query planner statistics (no exclusive locks; does not block normal traffic):**
 
 ```bash
 ./optimize_db.sh
 ```
 
-This runs `VACUUM ANALYZE;` which refreshes planner statistics without locking any tables. Safe to run while the platform is under load.
+This runs `VACUUM ANALYZE;` which refreshes planner statistics. It does not take exclusive locks and does not block normal reads or writes, making it safe to run while the platform is under load.
 
 **Deep run — physically rewrite tables and return space to OS:**
 

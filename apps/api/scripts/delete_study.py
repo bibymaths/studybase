@@ -8,14 +8,15 @@ Usage::
 The script prints the Study title, asks the operator to confirm by typing the
 exact study_id, then:
 
-  Phase 1 — Database: queries the File table for all physical file paths,
-  deletes the Study record inside an async transaction (SQLAlchemy cascades
-  the deletion down to Datasets, Samples, Features, Measurements, and Files),
-  and commits.
+  Phase 1 — Database: queries the File table for physical file paths via a
+  targeted join, deletes the Study record inside an async transaction (the
+  database's ON DELETE CASCADE foreign keys remove related Datasets, Samples,
+  Features, Measurements, and Files), and commits.
 
   Phase 2 — File System: only if the commit succeeds, deletes the physical
-  files and staging folder using pathlib.  Already-missing files are logged as
-  warnings rather than errors.
+  files and staging folder using pathlib.  Only files whose resolved path
+  falls within STORAGE_DIR are deleted; any unexpected path is skipped with
+  an error log.  Already-missing files are logged as warnings.
 
 Exit codes:
   0 - success
@@ -32,7 +33,6 @@ from pathlib import Path
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
-from sqlalchemy.orm import selectinload
 
 # Allow running from the scripts/ subdirectory or directly from apps/api/
 _API_DIR = Path(__file__).resolve().parent.parent
@@ -68,96 +68,119 @@ def _get_database_url() -> str:
     return url
 
 
+def _get_storage_dir() -> Path:
+    raw = os.environ.get("STORAGE_DIR", "./storage")
+    return Path(raw).resolve()
+
+
 # ---------------------------------------------------------------------------
 # Core deletion logic
 # ---------------------------------------------------------------------------
 
 
 async def delete_study(study_id: int) -> None:
+    storage_dir = _get_storage_dir()
     db_url = _get_database_url()
     engine = create_async_engine(db_url, echo=False)
     session_factory = async_sessionmaker(
         bind=engine, expire_on_commit=False, class_=AsyncSession
     )
 
-    async with session_factory() as session:
-        # ------------------------------------------------------------------ #
-        # Look up the study and collect all file paths before deletion
-        # ------------------------------------------------------------------ #
-        stmt = (
-            select(models.Study)
-            .where(models.Study.id == study_id)
-            .options(
-                selectinload(models.Study.datasets).selectinload(models.Dataset.files)
+    file_paths: list[Path] = []
+    staging_dirs: set[Path] = set()
+    study_name: str = ""
+
+    try:
+        async with session_factory() as session:
+            # ------------------------------------------------------------------ #
+            # Look up the study (name only — lightweight query)
+            # ------------------------------------------------------------------ #
+            stmt = select(models.Study).where(models.Study.id == study_id)
+            result = await session.execute(stmt)
+            study = result.scalar_one_or_none()
+
+            if study is None:
+                logger.error("Study with id=%d not found in the database.", study_id)
+                sys.exit(1)
+
+            study_name = study.name
+
+            # ------------------------------------------------------------------ #
+            # Defensive confirmation prompt
+            # ------------------------------------------------------------------ #
+            print("\nStudy found:")
+            print(f"  ID    : {study.id}")
+            print(f"  Title : {study_name}")
+            print()
+            print(
+                "⚠️  This will permanently delete the study and ALL associated data "
+                "(datasets, samples, features, measurements, files)."
             )
-        )
-        result = await session.execute(stmt)
-        study = result.scalar_one_or_none()
+            print()
+            confirmation = input(
+                f"To confirm, type the exact study_id ({study_id}): "
+            ).strip()
 
-        if study is None:
-            logger.error("Study with id=%d not found in the database.", study_id)
-            sys.exit(1)
+            if confirmation != str(study_id):
+                logger.info(
+                    "Confirmation mismatch — aborting. No data was modified."
+                )
+                sys.exit(1)
 
-        study_name = study.name
-
-        # ------------------------------------------------------------------ #
-        # Defensive confirmation prompt
-        # ------------------------------------------------------------------ #
-        print("\nStudy found:")
-        print(f"  ID    : {study.id}")
-        print(f"  Title : {study_name}")
-        print()
-        print(
-            "⚠️  This will permanently delete the study and ALL associated data "
-            "(datasets, samples, features, measurements, files)."
-        )
-        print()
-        confirmation = input(
-            f"To confirm, type the exact study_id ({study_id}): "
-        ).strip()
-
-        if confirmation != str(study_id):
-            logger.info(
-                "Confirmation mismatch — aborting. No data was modified."
+            # ------------------------------------------------------------------ #
+            # Collect physical file paths via a targeted join (avoids loading
+            # the full object graph for large studies)
+            # ------------------------------------------------------------------ #
+            path_stmt = (
+                select(models.File.path)
+                .join(models.Dataset, models.File.dataset_id == models.Dataset.id)
+                .where(models.Dataset.study_id == study_id)
             )
-            sys.exit(1)
-
-        # ------------------------------------------------------------------ #
-        # Collect physical file paths before any DB changes
-        # ------------------------------------------------------------------ #
-        file_paths: list[Path] = []
-        staging_dirs: set[Path] = set()
-        for dataset in study.datasets:
-            for f in dataset.files:
-                p = Path(f.path)
+            path_result = await session.execute(path_stmt)
+            for (raw_path,) in path_result.all():
+                p = Path(raw_path)
                 file_paths.append(p)
                 staging_dirs.add(p.parent)
 
-        # ------------------------------------------------------------------ #
-        # Phase 1: Database deletion (cascade handled by FK constraints)
-        # ------------------------------------------------------------------ #
-        try:
-            await session.delete(study)
-            await session.commit()
-            logger.info(
-                "Phase 1 complete — study id=%d ('%s') deleted from database.",
-                study_id,
-                study_name,
-            )
-        except Exception as exc:
-            await session.rollback()
-            logger.critical(
-                "Database error during deletion — transaction rolled back: %s", exc
-            )
-            sys.exit(2)
-
-    await engine.dispose()
+            # ------------------------------------------------------------------ #
+            # Phase 1: Database deletion
+            # The database's ON DELETE CASCADE foreign keys remove all related
+            # Datasets, Samples, Features, Measurements, and Files.
+            # ------------------------------------------------------------------ #
+            try:
+                await session.delete(study)
+                await session.commit()
+                logger.info(
+                    "Phase 1 complete — study id=%d ('%s') deleted from database.",
+                    study_id,
+                    study_name,
+                )
+            except Exception as exc:
+                await session.rollback()
+                logger.critical(
+                    "Database error during deletion — transaction rolled back: %s", exc
+                )
+                sys.exit(2)
+    finally:
+        await engine.dispose()
 
     # ---------------------------------------------------------------------- #
     # Phase 2: File system cleanup (only reached after successful commit)
+    # Only files whose resolved path is within STORAGE_DIR are deleted.
     # ---------------------------------------------------------------------- #
     deleted_count = 0
     for path in file_paths:
+        # Safety guard: refuse to delete anything outside the storage root.
+        try:
+            path.resolve().relative_to(storage_dir)
+        except ValueError:
+            logger.error(
+                "Refusing to delete %s — resolved path is outside STORAGE_DIR %s",
+                path,
+                storage_dir,
+            )
+            continue
+
         if path.exists():
             try:
                 path.unlink()

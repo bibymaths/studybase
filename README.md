@@ -308,10 +308,10 @@ Any other input aborts immediately without making any changes.
 Drops into the running Postgres container and optimises the database.
 
 ```bash
-# Standard: update query-planner statistics (safe, no table lock)
+# Standard: update query-planner statistics (no exclusive locks; does not block normal traffic)
 ./optimize_db.sh
 
-# Deep: rewrite tables and return reclaimed space to OS (locks DB — use during maintenance window)
+# Deep: rewrite tables and return reclaimed space to OS (acquires exclusive locks — use during maintenance window)
 ./optimize_db.sh --deep
 ```
 

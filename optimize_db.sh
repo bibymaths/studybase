@@ -2,8 +2,8 @@
 # optimize_db.sh — PostgreSQL VACUUM helper for the Bioinformatics Platform
 #
 # Usage:
-#   ./optimize_db.sh            # Run VACUUM ANALYZE (safe, no table lock)
-#   ./optimize_db.sh --deep     # Run VACUUM FULL (rewrites tables, locks DB)
+#   ./optimize_db.sh            # Run VACUUM ANALYZE (no exclusive locks; safe under normal load)
+#   ./optimize_db.sh --deep     # Run VACUUM FULL (acquires exclusive locks, rewrites tables)
 #
 # Environment overrides:
 #   COMPOSE_FILE   Path to docker-compose.yml  (default: infra/docker-compose.yml)
@@ -45,7 +45,7 @@ for arg in "$@"; do
         --help|-h)
             echo "Usage: $0 [--deep]"
             echo ""
-            echo "  (no flag)  Run VACUUM ANALYZE — updates planner statistics, no lock."
+            echo "  (no flag)  Run VACUUM ANALYZE — updates planner statistics with minimal locking (no exclusive locks; safe under normal load)."
             echo "  --deep     Run VACUUM FULL   — rewrites tables and reclaims disk space."
             echo "             WARNING: VACUUM FULL acquires an exclusive lock on each"
             echo "             table; the database will be unresponsive during the run."
@@ -57,6 +57,18 @@ for arg in "$@"; do
             ;;
     esac
 done
+
+# ---------------------------------------------------------------------------
+# Preflight check: docker and docker compose must be available
+# ---------------------------------------------------------------------------
+if ! command -v docker &>/dev/null; then
+    error "'docker' command not found. Install Docker first."
+    exit 1
+fi
+if ! docker compose version &>/dev/null; then
+    error "'docker compose' plugin not found. Install the Docker Compose plugin."
+    exit 1
+fi
 
 # ---------------------------------------------------------------------------
 # Preflight check: docker compose file must exist

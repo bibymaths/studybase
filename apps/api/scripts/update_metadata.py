@@ -110,46 +110,55 @@ async def update_metadata(study_id: int, manifest_path: Path) -> None:
         bind=engine, expire_on_commit=False, class_=AsyncSession
     )
 
-    async with session_factory() as session:
-        stmt = select(models.Study).where(models.Study.id == study_id)
-        result = await session.execute(stmt)
-        study = result.scalar_one_or_none()
+    try:
+        async with session_factory() as session:
+            stmt = select(models.Study).where(models.Study.id == study_id)
+            result = await session.execute(stmt)
+            study = result.scalar_one_or_none()
 
-        if study is None:
-            logger.error("Study with id=%d not found in the database.", study_id)
-            await engine.dispose()
-            sys.exit(1)
+            if study is None:
+                logger.error("Study with id=%d not found in the database.", study_id)
+                sys.exit(1)
 
-        try:
-            # Update only the top-level metadata fields; matrices/measurements
-            # are intentionally left untouched.
-            study.name = manifest.study_name
-            study.description = manifest.description
+            try:
+                # Update only the top-level metadata fields; matrices/measurements
+                # are intentionally left untouched.
+                study.name = manifest.study_name
+                study.description = manifest.description
 
-            if manifest.publication is not None:
-                study.publication = manifest.publication.model_dump(exclude_none=True)
+                # Assign JSONB fields unconditionally so that a field can be
+                # cleared by omitting it from the manifest (sets the column to NULL).
+                study.publication = (
+                    manifest.publication.model_dump(exclude_none=True)
+                    if manifest.publication is not None
+                    else None
+                )
+                study.accessions = (
+                    manifest.accessions.model_dump(exclude_none=True)
+                    if manifest.accessions is not None
+                    else None
+                )
+                study.ontology = (
+                    manifest.ontology.model_dump(exclude_none=True)
+                    if manifest.ontology is not None
+                    else None
+                )
 
-            if manifest.accessions is not None:
-                study.accessions = manifest.accessions.model_dump(exclude_none=True)
-
-            if manifest.ontology is not None:
-                study.ontology = manifest.ontology.model_dump(exclude_none=True)
-
-            await session.commit()
-            logger.info(
-                "Metadata update committed for study id=%d ('%s').",
-                study_id,
-                manifest.study_name,
-            )
-        except Exception as exc:
-            await session.rollback()
-            logger.critical(
-                "Database error during metadata update — transaction rolled back: %s",
-                exc,
-            )
-            sys.exit(2)
-
-    await engine.dispose()
+                await session.commit()
+                logger.info(
+                    "Metadata update committed for study id=%d ('%s').",
+                    study_id,
+                    manifest.study_name,
+                )
+            except Exception as exc:
+                await session.rollback()
+                logger.critical(
+                    "Database error during metadata update — transaction rolled back: %s",
+                    exc,
+                )
+                sys.exit(2)
+    finally:
+        await engine.dispose()
 
 
 # ---------------------------------------------------------------------------
