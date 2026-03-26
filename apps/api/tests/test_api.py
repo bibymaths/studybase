@@ -1113,11 +1113,9 @@ async def test_get_search_dataset_level_match(client: AsyncClient, db_session: A
     assert resp.status_code == 200
     body = resp.json()
     # The study should appear via dataset match
-    match_study_ids = {s["id"] for s in body["data"]}
     # dataset_matches should include our dataset
     dm = body["dataset_matches"]
-    assert any(m["dataset_id"] == dataset.id for m in dm)
-    assert any(m["study_id"] == study.id for m in dm)
+    assert any(m["dataset_id"] == dataset.id and m["study_id"] == study.id for m in dm)
     # match_summary reflects dataset-level matches
     assert body["match_summary"]["total_dataset_matches"] >= 1
 

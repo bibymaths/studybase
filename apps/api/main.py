@@ -727,6 +727,8 @@ async def get_file(
 # start with a letter or underscore).  Validated to prevent JSON path injection
 # on SQLite where paths are interpolated into strings.
 _ONTOLOGY_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+# Max prefix length used when deduplicating dataset-level feature matches by (dataset_id, feature_name).
+_FEATURE_NAME_KEY_LENGTH = 50
 
 
 @app.get("/search", response_model=Dict[str, Any])
@@ -887,7 +889,7 @@ async def search_studies(
             study_id = row[1]
             ds_name = row[2]
             modality = row[3]
-            key_tuple = (feat.dataset_id, feat.name[:50])
+            key_tuple = (feat.dataset_id, feat.name[:_FEATURE_NAME_KEY_LENGTH])
             if key_tuple not in seen_feat_datasets:
                 seen_feat_datasets.add(key_tuple)
                 dataset_matches.append({

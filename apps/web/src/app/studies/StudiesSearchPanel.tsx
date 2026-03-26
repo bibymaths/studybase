@@ -678,7 +678,7 @@ function StudiesSearchPanelInner() {
     return {
       organisms: countByKey(allStudies, 'organism_name'),
       modalities: countByKey(allStudies, 'modality'),
-      measurementTypes: [] as MeasurementType[],
+      measurementTypes: [],
       totalDatasets: 0,
     };
   }, [searchData, allStudies]);
@@ -938,7 +938,7 @@ function StudiesSearchPanelInner() {
                     <ul className="space-y-1.5">
                       {datasetMatches.slice(0, 12).map((dm) => (
                         <li
-                          key={`${dm.match_type}-${dm.dataset_id}-${dm.matched_fields[0]?.field}`}
+                          key={`${dm.match_type}-${dm.dataset_id}`}
                           className="flex flex-wrap items-start gap-2 px-3 py-2 bg-white rounded-lg border border-gray-200 text-xs"
                         >
                           <span
@@ -956,8 +956,8 @@ function StudiesSearchPanelInner() {
                           {dm.modality && (
                             <span className="text-gray-400">({dm.modality})</span>
                           )}
-                          {dm.matched_fields.map((mf) => (
-                            <span key={mf.field} className="text-gray-500 italic truncate max-w-[240px]">
+                          {dm.matched_fields.map((mf, idx) => (
+                            <span key={`${mf.field}-${idx}`} className="text-gray-500 italic truncate max-w-[240px]">
                               {mf.field}: &ldquo;{mf.snippet}&rdquo;
                             </span>
                           ))}
