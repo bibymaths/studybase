@@ -17,19 +17,19 @@ export default function HomePage() {
         {/* Hero content */}
         <div className="relative z-10 mx-auto max-w-4xl px-6 py-20 text-center">
           <span className="mb-4 inline-block rounded-full bg-indigo-100 dark:bg-indigo-900/60 px-4 py-1 text-sm font-semibold text-indigo-600 dark:text-indigo-300">
-            Bioinformatics · Time-Series · Multi-Omics
+            Standardization · Normalization · Multi-Omics
           </span>
           <h1 className="mt-4 text-5xl font-extrabold leading-tight tracking-tight text-gray-900 dark:text-white sm:text-6xl">
-            Unlock the{" "}
+            Analysis-ready{" "}
             <span className="bg-gradient-to-r from-cyan-400 to-indigo-500 bg-clip-text text-transparent">
-              temporal dimension
+              multi-omics
             </span>{" "}
-            of your PTM data
+            time-series data
           </h1>
           <p className="mt-6 max-w-2xl mx-auto text-lg text-gray-600 dark:text-gray-300">
-            ChronosPTM is a high-performance platform for exploring, standardising, and
-            visually discovering time-course post-translational modification and RNA-seq
-            datasets — with zero compute overhead on the client side.
+            ChronosPTM is a manifest-driven standardization and normalization layer
+            that transforms heterogeneous PTM, RNA-seq, and time-series datasets into
+            a unified, analysis-ready schema for computational modeling.
           </p>
           <div className="mt-10 flex flex-wrap justify-center gap-4">
             <Link href="/studies" className="browse-btn" aria-label="Browse Studies">
@@ -62,30 +62,30 @@ export default function HomePage() {
       <section className="bg-gray-50 dark:bg-gray-900 py-20 px-6">
         <div className="mx-auto max-w-5xl text-center">
           <h2 className="text-3xl font-bold text-gray-900 dark:text-white">
-            Built for rigorous science
+            Built for computational modeling
           </h2>
           <p className="mt-4 text-gray-600 dark:text-gray-400">
-            Every dataset is curated with strict ontology and provenance metadata.
+            Every dataset is standardized through a manifest-driven pipeline with strict ontology and provenance metadata.
           </p>
           <div className="mt-12 grid grid-cols-1 gap-8 sm:grid-cols-3">
             {[
               {
-                title: "Strict Provenance",
+                title: "Manifest-Driven Ingestion",
                 description:
-                  "Full PRIDE/GEO/SRA accession linkage and versioned dataset lineage.",
-                icon: "🔬",
+                  "Validated study manifests enforce structural consistency, modality-specific constraints, and accession linkage at the point of entry.",
+                icon: "📐",
               },
               {
-                title: "Interactive Visualisation",
+                title: "Unified Multi-Omics Schema",
                 description:
-                  "Zero-compute heatmaps, trajectory plots, and distribution views powered by WebGL.",
-                icon: "📊",
-              },
-              {
-                title: "FAIR Data",
-                description:
-                  "Ontology-driven metadata with NCBI Taxonomy, tissue, disease, and cell-type terms.",
+                  "RNA-seq, PTM, and time-series data share a single feature–sample–measurement model for cross-modality integration.",
                 icon: "🧬",
+              },
+              {
+                title: "Ontology-Controlled Metadata",
+                description:
+                  "NCBI Taxonomy, tissue, disease, and cell-type terms are integrated into every study with completeness scoring.",
+                icon: "🏷️",
               },
             ].map((feature) => (
               <div
