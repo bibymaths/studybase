@@ -43,6 +43,7 @@ nav:
   - Platform Architecture: architecture.md
   - API Reference: api-reference.md
   - Data Ingestion Guide: data-ingestion.md
+  - Database Paper: paper.md
 
 plugins:
   - search
