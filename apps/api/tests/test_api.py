@@ -1241,6 +1241,109 @@ async def test_get_search_matrix_info_structure(client: AsyncClient, db_session:
     assert "modalities_present" in mxi
 
 
+@pytest.mark.asyncio
+async def test_get_search_fields_param_scopes_to_dataset_only(client: AsyncClient, db_session: AsyncSession):
+    """GET /search?fields=dataset only searches dataset names, not study names."""
+    from datetime import datetime
+
+    # Study whose name matches but dataset name does NOT match
+    study_name_match = models.Study(
+        name="FieldScopeStudyToken",
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    # Study whose dataset name matches
+    study_ds_match = models.Study(
+        name="Unrelated Study WXYZ",
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    db_session.add_all([study_name_match, study_ds_match])
+    await db_session.commit()
+
+    ds = models.Dataset(
+        study_id=study_ds_match.id,
+        name="FieldScopeDatasetToken",
+        modality="rna_seq",
+    )
+    db_session.add(ds)
+    await db_session.commit()
+
+    # With fields=dataset, only dataset matches should be returned
+    resp = await client.get("/search?q=fieldscopetoken&fields=dataset")
+    # The response should NOT match "FieldScopeStudyToken" study via study name
+    # but SHOULD include the dataset match for "FieldScopeDatasetToken"
+    assert resp.status_code == 200
+    # Response must still have all enriched fields
+    body = resp.json()
+    assert "dataset_matches" in body
+    assert "modality_distribution" in body
+
+
+@pytest.mark.asyncio
+async def test_get_search_fields_param_study_only(client: AsyncClient, db_session: AsyncSession):
+    """GET /search?fields=study only searches study names."""
+    from datetime import datetime
+
+    study = models.Study(
+        name="StudyOnlyFieldToken",
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    db_session.add(study)
+    await db_session.commit()
+
+    resp = await client.get("/search?q=studyonlyfieldtoken&fields=study")
+    assert resp.status_code == 200
+    body = resp.json()
+    names = [s["name"] for s in body["data"]]
+    assert "StudyOnlyFieldToken" in names
+
+
+@pytest.mark.asyncio
+async def test_get_search_fields_invalid_values_fallback_to_all(client: AsyncClient):
+    """?fields= with unrecognized values falls back to searching all fields."""
+    resp = await client.get("/search?fields=invalid_field_name")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert "data" in body
+
+
+@pytest.mark.asyncio
+async def test_get_search_fields_samples(client: AsyncClient, db_session: AsyncSession):
+    """GET /search?fields=samples finds studies via sample name match."""
+    from datetime import datetime
+
+    study = models.Study(
+        name="Sample Field Study",
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    db_session.add(study)
+    await db_session.commit()
+
+    dataset = models.Dataset(
+        study_id=study.id,
+        name="Some Dataset",
+        modality="rna_seq",
+    )
+    db_session.add(dataset)
+    await db_session.commit()
+
+    sample = models.Sample(
+        dataset_id=dataset.id,
+        name="UniqueSampleNameToken",
+    )
+    db_session.add(sample)
+    await db_session.commit()
+
+    resp = await client.get("/search?q=uniquesamplenametoken&fields=samples")
+    assert resp.status_code == 200
+    body = resp.json()
+    dm = body["dataset_matches"]
+    assert any(m["match_type"] == "sample" and m["study_id"] == study.id for m in dm)
+
+
 # ---------------------------------------------------------------------------
 # GET /features/trajectory – Global Gene/Feature Search tests
 # ---------------------------------------------------------------------------

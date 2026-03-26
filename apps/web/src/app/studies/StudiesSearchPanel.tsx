@@ -4,6 +4,7 @@ import { useState, useMemo, useCallback, useRef, useEffect, Suspense } from 'rea
 import { useQuery } from '@tanstack/react-query';
 import { useRouter, useSearchParams, usePathname } from 'next/navigation';
 import Link from 'next/link';
+import styles from './StudiesSearchPanel.module.css';
 import {
   BarChart,
   Bar,
@@ -41,7 +42,7 @@ interface DatasetMatch {
   dataset_name: string;
   study_id: number | null;
   modality: string | null;
-  match_type: 'dataset' | 'feature';
+  match_type: 'dataset' | 'feature' | 'sample';
   matched_fields: DatasetMatchField[];
 }
 
@@ -150,6 +151,19 @@ const CHART_TOOLTIP_STYLE = {
 const INITIAL_VISIBLE = 8;
 const DEBOUNCE_MS = 400;
 const MIN_QUERY_CHARS = 2;
+
+// Search field definitions for the Filters sidebar
+const ALL_SEARCH_FIELDS = ['study', 'dataset', 'modality', 'description', 'samples', 'features'] as const;
+type SearchField = typeof ALL_SEARCH_FIELDS[number];
+
+const FIELD_LABELS: Record<SearchField, string> = {
+  study: 'Study',
+  dataset: 'Dataset',
+  modality: 'Modality',
+  description: 'Description',
+  samples: 'Samples',
+  features: 'Features',
+};
 
 // ---------------------------------------------------------------------------
 // Telemetry
@@ -427,6 +441,61 @@ function ChartCard({
 }
 
 // ---------------------------------------------------------------------------
+// FiltersSidebar — collapsible left panel with field-scope checkboxes
+// ---------------------------------------------------------------------------
+
+function FiltersSidebar({
+  open,
+  enabledFields,
+  onToggleField,
+}: {
+  open: boolean;
+  enabledFields: Set<SearchField>;
+  onToggleField: (field: SearchField) => void;
+}) {
+  return (
+    <aside
+      id="search-filters-sidebar"
+      aria-label="Search field filters"
+      className={`${styles.filtersSidebar} ${open ? styles.filtersSidebarOpen : styles.filtersSidebarClosed}`}
+    >
+      {/* Inner container — fixed width so content doesn't reflow while animating */}
+      <div className="w-[210px] bg-white border border-gray-200 rounded-lg p-4 shadow-sm">
+        <h2 className="text-sm font-semibold text-gray-700 mb-3">Filters</h2>
+        <p className="text-xs text-gray-400 mb-3 leading-tight">
+          Select which fields are included in the global search.
+        </p>
+        <ul className="space-y-2" role="group" aria-label="Search scope filters">
+          {ALL_SEARCH_FIELDS.map((field) => (
+            <li key={field}>
+              <label className={styles.clCheckbox}>
+                <input
+                  type="checkbox"
+                  checked={enabledFields.has(field)}
+                  onChange={() => onToggleField(field)}
+                  aria-label={`Include ${FIELD_LABELS[field]} in search`}
+                />
+                <span className="text-sm text-gray-700">{FIELD_LABELS[field]}</span>
+              </label>
+            </li>
+          ))}
+        </ul>
+        {enabledFields.size === 0 && (
+          <p className="mt-3 text-xs text-amber-600 bg-amber-50 border border-amber-200 rounded px-2 py-1.5">
+            No fields selected. All results are hidden.
+          </p>
+        )}
+        {enabledFields.size > 0 && enabledFields.size < ALL_SEARCH_FIELDS.length && (
+          <p className="mt-3 text-xs text-blue-600">
+            Searching {enabledFields.size} of {ALL_SEARCH_FIELDS.length} fields.
+          </p>
+        )}
+      </div>
+    </aside>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Inner component — uses useSearchParams, must live inside a Suspense boundary
 // ---------------------------------------------------------------------------
 
@@ -434,6 +503,61 @@ function StudiesSearchPanelInner() {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+
+  // ── Sidebar open/close state ─────────────────────────────────────────────
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+
+  // ── Enabled search fields (filter state) — initialized from URL ──────────
+  const urlFields = searchParams.get('fields');
+  const [enabledFields, setEnabledFields] = useState<Set<SearchField>>(() => {
+    if (!urlFields) return new Set(ALL_SEARCH_FIELDS);
+    const parsed = urlFields.split(',').filter(
+      (f): f is SearchField => (ALL_SEARCH_FIELDS as readonly string[]).includes(f),
+    );
+    return parsed.length > 0 ? new Set(parsed) : new Set(ALL_SEARCH_FIELDS);
+  });
+
+  // Sync URL → enabledFields on external navigation (back/forward)
+  const ownFieldsUrlChangeRef = useRef(false);
+  useEffect(() => {
+    if (ownFieldsUrlChangeRef.current) {
+      ownFieldsUrlChangeRef.current = false;
+      return;
+    }
+    if (!urlFields) {
+      setEnabledFields(new Set(ALL_SEARCH_FIELDS));
+    } else {
+      const parsed = urlFields.split(',').filter(
+        (f): f is SearchField => (ALL_SEARCH_FIELDS as readonly string[]).includes(f),
+      );
+      setEnabledFields(parsed.length > 0 ? new Set(parsed) : new Set(ALL_SEARCH_FIELDS));
+    }
+  }, [urlFields]);
+
+  // Toggle a search field and update URL
+  const toggleField = useCallback(
+    (field: SearchField) => {
+      setEnabledFields((prev) => {
+        const next = new Set(prev);
+        if (next.has(field)) {
+          next.delete(field);
+        } else {
+          next.add(field);
+        }
+        const allEnabled = ALL_SEARCH_FIELDS.every((f) => next.has(f));
+        const params = new URLSearchParams(searchParams.toString());
+        if (allEnabled || next.size === 0) {
+          params.delete('fields');
+        } else {
+          params.set('fields', [...next].sort().join(','));
+        }
+        ownFieldsUrlChangeRef.current = true;
+        router.replace(`${pathname}?${params.toString()}`, { scroll: false });
+        return next;
+      });
+    },
+    [searchParams, pathname, router],
+  );
 
   // ── Sync query with URL ───────────────────────────────────────────────────
   const urlQuery = searchParams.get('q') ?? '';
@@ -520,16 +644,25 @@ function StudiesSearchPanelInner() {
   const searchStartRef = useRef<number>(0);
 
   // ── Search query (with request cancellation via signal) ───────────────────
+  const fieldsKey = [...enabledFields].sort().join(',');
   const {
     data: searchData,
     isFetching: searchFetching,
     isError: searchError,
     isSuccess: searchSuccess,
   } = useQuery<SearchResponse>({
-    queryKey: ['studies-search', committedQuery],
+    queryKey: ['studies-search', committedQuery, fieldsKey],
     queryFn: async ({ signal }) => {
       searchStartRef.current = performance.now();
       const params = new URLSearchParams({ q: committedQuery, limit: '50' });
+      // Only pass `fields` when not all fields are selected (backend defaults to all)
+      const allEnabled = ALL_SEARCH_FIELDS.every((f) => enabledFields.has(f));
+      if (!allEnabled && enabledFields.size > 0) {
+        params.set('fields', fieldsKey);
+      } else if (enabledFields.size === 0) {
+        // No fields selected — signal backend to skip all field searches
+        params.set('fields', '_none');
+      }
       const res = await fetch(`/api/search?${params.toString()}`, { signal });
       if (!res.ok) throw new Error(`Search failed: ${res.status}`);
       const data: SearchResponse = await res.json();
@@ -539,6 +672,7 @@ function StudiesSearchPanelInner() {
         resultCount: data.data.length,
         hasNextPage: data.next_cursor != null,
         latencyMs,
+        fields: fieldsKey,
       });
       if (data.data.length === 0) {
         emitTelemetry('zero_results', { query: committedQuery, latencyMs });
@@ -716,114 +850,166 @@ function StudiesSearchPanelInner() {
 
   // ── Render ─────────────────────────────────────────────────────────────────
   return (
-    <div className="space-y-5">
-      {/* ── Search bar ──────────────────────────────────────────────────────── */}
-      <div role="search" aria-label="Search studies and features">
-        <label htmlFor="studies-search-input" className="search-label">
-          <input
-            id="studies-search-input"
-            type="search"
-            value={inputValue}
-            onChange={handleInputChange}
-            placeholder="Search studies, genes, features…"
-            autoComplete="off"
-            spellCheck={false}
-            aria-label="Search studies, genes, features"
-            aria-describedby="search-hint"
-            aria-busy={searchFetching}
-          />
-
-          {/* Search icon — CSS shows it as a sibling after input when input has a value */}
+    <div className="space-y-4">
+      {/* ── Search bar row: toggle button + search input ─────────────────────── */}
+      <div className="flex items-start gap-2">
+        {/* Filters toggle button */}
+        <button
+          type="button"
+          aria-label={sidebarOpen ? 'Close Filters panel' : 'Open Filters panel'}
+          aria-expanded={sidebarOpen}
+          aria-controls="search-filters-sidebar"
+          onClick={() => setSidebarOpen((o) => !o)}
+          title={sidebarOpen ? 'Close Filters' : 'Open Filters'}
+          className="mt-1 flex items-center gap-1.5 px-2.5 py-2 rounded-lg border border-gray-200 bg-white text-gray-600 hover:border-emerald-400 hover:text-emerald-700 hover:bg-emerald-50 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 shrink-0 text-xs font-medium"
+        >
+          {/* Filter funnel icon */}
           <svg
-            className="search-icon"
-            aria-hidden="true"
             xmlns="http://www.w3.org/2000/svg"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={2}
+            style={{ width: 14, height: 14 }}
+            viewBox="0 0 20 20"
+            fill="currentColor"
+            aria-hidden="true"
           >
             <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M21 21l-4.35-4.35M17 11A6 6 0 1 1 5 11a6 6 0 0 1 12 0z"
+              fillRule="evenodd"
+              d="M3 3a1 1 0 011-1h12a1 1 0 011 1v2.586a1 1 0 01-.293.707l-4.414 4.414A1 1 0 0112 11v5.382a1 1 0 01-.553.894l-2 1A1 1 0 018 17.382V11a1 1 0 01-.293-.707L3.293 5.879A1 1 0 013 5.172V3z"
+              clipRule="evenodd"
             />
           </svg>
-
-          {/* Slash visual badge — visible when input is empty */}
-          {!searchFetching && !inputValue && (
-            <span className="search-slash-icon" aria-hidden="true">
-              /
+          <span className="hidden sm:inline">Filters</span>
+          {enabledFields.size < ALL_SEARCH_FIELDS.length && (
+            <span className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-emerald-600 text-white text-[9px] font-bold leading-none">
+              {enabledFields.size}
             </span>
           )}
+        </button>
 
-          {/* Clear button — shown when there is a value and not loading */}
-          {inputValue && !searchFetching && (
-            <button
-              type="button"
-              aria-label="Clear search"
-              onClick={handleClear}
-              className="search-clear-btn"
+        {/* Search input — fills remaining width */}
+        <div role="search" aria-label="Search studies and features" className="flex-1 min-w-0">
+          <label htmlFor="studies-search-input" className="search-label">
+            <input
+              id="studies-search-input"
+              type="search"
+              value={inputValue}
+              onChange={handleInputChange}
+              placeholder="Search studies, genes, features…"
+              autoComplete="off"
+              spellCheck={false}
+              aria-label="Search studies, genes, features"
+              aria-describedby="search-hint"
+              aria-busy={searchFetching}
+            />
+
+            {/* Search icon */}
+            <svg
+              className="search-icon"
+              aria-hidden="true"
+              xmlns="http://www.w3.org/2000/svg"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={2}
             >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                style={{ width: 14, height: 14 }}
-                viewBox="0 0 20 20"
-                fill="currentColor"
-                aria-hidden="true"
-              >
-                <path
-                  fillRule="evenodd"
-                  d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z"
-                  clipRule="evenodd"
-                />
-              </svg>
-            </button>
-          )}
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M21 21l-4.35-4.35M17 11A6 6 0 1 1 5 11a6 6 0 0 1 12 0z"
+              />
+            </svg>
 
-          {/* Loading spinner */}
-          {searchFetching && (
-            <span className="search-spinner">
-              <Spinner small />
-            </span>
-          )}
-        </label>
-        <p
-          id="search-hint"
-          className="mt-1 text-xs text-gray-400"
-          aria-live="polite"
-        >
-          {inputValue.trim().length === 1
-            ? 'Enter at least 2 characters to search.'
-            : ''}
-        </p>
+            {/* Slash visual badge — visible when input is empty */}
+            {!searchFetching && !inputValue && (
+              <span className="search-slash-icon" aria-hidden="true">
+                /
+              </span>
+            )}
+
+            {/* Clear button */}
+            {inputValue && !searchFetching && (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={handleClear}
+                className="search-clear-btn"
+              >
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  style={{ width: 14, height: 14 }}
+                  viewBox="0 0 20 20"
+                  fill="currentColor"
+                  aria-hidden="true"
+                >
+                  <path
+                    fillRule="evenodd"
+                    d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z"
+                    clipRule="evenodd"
+                  />
+                </svg>
+              </button>
+            )}
+
+            {/* Loading spinner */}
+            {searchFetching && (
+              <span className="search-spinner">
+                <Spinner small />
+              </span>
+            )}
+          </label>
+          <p
+            id="search-hint"
+            className="mt-1 text-xs text-gray-400"
+            aria-live="polite"
+          >
+            {inputValue.trim().length === 1
+              ? 'Enter at least 2 characters to search.'
+              : ''}
+          </p>
+        </div>
       </div>
 
-      {/* ── Results live region ──────────────────────────────────────────────── */}
-      <div aria-live="polite" aria-atomic="false">
-        {hasQuery && (
-          <>
-            {/* Error */}
-            {searchError && (
-              <div
-                role="alert"
-                className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700"
-              >
-                Search failed. Please check your connection and try again.
-              </div>
-            )}
+      {/* ── Sidebar + Content layout ─────────────────────────────────────────── */}
+      <div style={{ display: 'flex', gap: '1rem', alignItems: 'flex-start' }}>
 
-            {/* Empty */}
-            {searchSuccess && !searchFetching && allStudies.length === 0 && datasetMatches.length === 0 && (
-              <div
-                role="status"
-                className="rounded-lg border border-gray-200 bg-gray-50 p-6 text-center text-sm text-gray-500"
-              >
-                No studies found for &ldquo;{committedQuery}&rdquo;.
-              </div>
-            )}
+        {/* ── Collapsible Filters sidebar ──────────────────────────────────── */}
+        <FiltersSidebar
+          open={sidebarOpen}
+          enabledFields={enabledFields}
+          onToggleField={toggleField}
+        />
 
-            {/* Results */}
+        {/* ── Main content / Results ───────────────────────────────────────── */}
+        <div style={{ flex: 1, minWidth: 0 }}>
+          {/* Results live region */}
+          <div aria-live="polite" aria-atomic="false">
+            {hasQuery && (
+              <>
+                {/* Error */}
+                {searchError && (
+                  <div
+                    role="alert"
+                    className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700"
+                  >
+                    Search failed. Please check your connection and try again.
+                  </div>
+                )}
+
+                {/* Empty */}
+                {searchSuccess && !searchFetching && allStudies.length === 0 && datasetMatches.length === 0 && (
+                  <div
+                    role="status"
+                    className="rounded-lg border border-gray-200 bg-gray-50 p-6 text-center text-sm text-gray-500"
+                  >
+                    No studies found for &ldquo;{committedQuery}&rdquo;.
+                    {enabledFields.size < ALL_SEARCH_FIELDS.length && (
+                      <span className="block mt-1 text-xs text-gray-400">
+                        Searching {enabledFields.size} of {ALL_SEARCH_FIELDS.length} fields — try enabling more fields in the Filters panel.
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {/* Results */}
             {(allStudies.length > 0 || datasetMatches.length > 0) && (
               <div className="space-y-5">
 
@@ -1330,6 +1516,8 @@ function StudiesSearchPanelInner() {
             )}
           </>
         )}
+      </div>
+      </div>
       </div>
     </div>
   );

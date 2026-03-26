@@ -737,6 +737,14 @@ async def search_studies(
         q: Optional[str] = Query(None, description="Full-text search query applied to study name, description, and dataset-level content"),
         limit: int = Query(50, gt=0, le=100),
         cursor: Optional[int] = Query(None),
+        fields: Optional[str] = Query(
+            None,
+            description=(
+                "Comma-separated list of fields to search. "
+                "Supported values: study, dataset, modality, description, samples, features. "
+                "Omit or pass all values to search everywhere (default behavior)."
+            ),
+        ),
         session: AsyncSession = Depends(get_session),
 ):
     """Global search across studies and dataset-level content.
@@ -746,10 +754,21 @@ async def search_studies(
     - study ontology term values
     - dataset name, description, and modality
     - feature names within datasets
+    - sample names within datasets
+
+    **Field scoping** (``fields``) restricts the search to a subset of fields:
+    - ``study`` — study name
+    - ``description`` — study and dataset descriptions
+    - ``dataset`` — dataset names
+    - ``modality`` — dataset modality labels
+    - ``features`` — feature (gene/protein) names
+    - ``samples`` — sample names
+
+    When ``fields`` is omitted, all fields are searched (default behavior).
 
     **Ontology filters** — any extra query parameter that is *not* one of
-    ``q``, ``limit``, or ``cursor`` is treated as an exact-match filter on a
-    key inside the ``studies.ontology`` JSONB column.  For example::
+    ``q``, ``limit``, ``cursor``, or ``fields`` is treated as an exact-match
+    filter on a key inside the ``studies.ontology`` JSONB column::
 
         GET /search?q=diabetes&ncbi_taxon_id=9606&modality=time_series
 
@@ -759,7 +778,17 @@ async def search_studies(
     result summaries: ``dataset_matches``, ``measurement_info``,
     ``matrix_info``, ``modality_distribution``, and ``tissue_distribution``.
     """
-    reserved = {"q", "limit", "cursor"}
+    _all_search_fields = {"study", "dataset", "modality", "description", "samples", "features"}
+    reserved = {"q", "limit", "cursor", "fields"}
+
+    # Parse enabled fields; default to all when not specified.
+    if fields:
+        enabled_fields = {f.strip() for f in fields.split(",") if f.strip() in _all_search_fields}
+        if not enabled_fields:
+            enabled_fields = _all_search_fields
+    else:
+        enabled_fields = _all_search_fields
+
     ontology_filters: Dict[str, str] = {
         k: v
         for k, v in request.query_params.items()
@@ -779,8 +808,10 @@ async def search_studies(
     # ── Study-level search ────────────────────────────────────────────────────
     study_stmt = select(models.Study).where(models.Study.is_deleted.is_(False))
 
-    if q:
+    search_study_level = "study" in enabled_fields or "description" in enabled_fields
+    if q and search_study_level:
         if is_postgres:
+            # The tsvector covers both name and description; use it when either field is enabled.
             study_stmt = study_stmt.where(
                 models.Study.search_vector.op("@@")(
                     func.plainto_tsquery("english", q)
@@ -788,12 +819,15 @@ async def search_studies(
             )
         else:
             like_q = f"%{q.lower()}%"
-            study_stmt = study_stmt.where(
-                or_(
-                    models.Study.name.ilike(like_q),
-                    models.Study.description.ilike(like_q),
-                )
-            )
+            study_conditions = []
+            if "study" in enabled_fields:
+                study_conditions.append(models.Study.name.ilike(like_q))
+            if "description" in enabled_fields:
+                study_conditions.append(models.Study.description.ilike(like_q))
+            study_stmt = study_stmt.where(or_(*study_conditions))
+    elif q and not search_study_level:
+        # No study-level text search enabled; return an empty paginated set from study query.
+        study_stmt = study_stmt.where(models.Study.id.is_(None))
 
     for key, value in ontology_filters.items():
         if is_postgres:
@@ -826,82 +860,125 @@ async def search_studies(
     # ── Dataset-level pattern search (across all studies) ────────────────────
     # When a query is present, search datasets and features for pattern matches
     # so the result set covers dataset-level content across all studies.
+    # Field scoping is applied: only search the fields in `enabled_fields`.
     dataset_matches: List[Dict[str, Any]] = []
     extra_study_ids: set = set()
 
     if q:
         like_q = f"%{q.lower()}%"
 
-        # Search datasets: name, description, modality
-        ds_stmt = (
-            select(models.Dataset)
-            .where(
-                models.Dataset.is_deleted.is_(False),
-                or_(
-                    models.Dataset.name.ilike(like_q),
-                    models.Dataset.description.ilike(like_q),
-                    models.Dataset.modality.ilike(like_q),
-                ),
+        # Search datasets: name, description, modality (scoped by enabled_fields)
+        ds_conditions = []
+        if "dataset" in enabled_fields:
+            ds_conditions.append(models.Dataset.name.ilike(like_q))
+        if "description" in enabled_fields:
+            ds_conditions.append(models.Dataset.description.ilike(like_q))
+        if "modality" in enabled_fields:
+            ds_conditions.append(models.Dataset.modality.ilike(like_q))
+
+        if ds_conditions:
+            ds_stmt = (
+                select(models.Dataset)
+                .where(
+                    models.Dataset.is_deleted.is_(False),
+                    or_(*ds_conditions),
+                )
+                .order_by(asc(models.Dataset.id))
+                .limit(200)
             )
-            .order_by(asc(models.Dataset.id))
-            .limit(200)
-        )
-        ds_result = await session.execute(ds_stmt)
-        matched_datasets = ds_result.scalars().all()
+            ds_result = await session.execute(ds_stmt)
+            matched_datasets = ds_result.scalars().all()
 
-        for ds in matched_datasets:
-            matched_fields = []
-            if ds.name and q.lower() in ds.name.lower():
-                matched_fields.append({"field": "dataset_name", "snippet": ds.name})
-            if ds.description and q.lower() in ds.description.lower():
-                matched_fields.append({"field": "dataset_description", "snippet": ds.description[:200]})
-            if ds.modality and q.lower() in ds.modality.lower():
-                matched_fields.append({"field": "modality", "snippet": ds.modality})
-            dataset_matches.append({
-                "dataset_id": ds.id,
-                "dataset_name": ds.name,
-                "study_id": ds.study_id,
-                "modality": ds.modality,
-                "match_type": "dataset",
-                "matched_fields": matched_fields,
-            })
-            if ds.study_id is not None:
-                extra_study_ids.add(ds.study_id)
+            for ds in matched_datasets:
+                matched_fields = []
+                if "dataset" in enabled_fields and ds.name and q.lower() in ds.name.lower():
+                    matched_fields.append({"field": "dataset_name", "snippet": ds.name})
+                if "description" in enabled_fields and ds.description and q.lower() in ds.description.lower():
+                    matched_fields.append({"field": "dataset_description", "snippet": ds.description[:200]})
+                if "modality" in enabled_fields and ds.modality and q.lower() in ds.modality.lower():
+                    matched_fields.append({"field": "modality", "snippet": ds.modality})
+                if matched_fields:
+                    dataset_matches.append({
+                        "dataset_id": ds.id,
+                        "dataset_name": ds.name,
+                        "study_id": ds.study_id,
+                        "modality": ds.modality,
+                        "match_type": "dataset",
+                        "matched_fields": matched_fields,
+                    })
+                    if ds.study_id is not None:
+                        extra_study_ids.add(ds.study_id)
 
-        # Search features: name across all datasets
-        feat_stmt = (
-            select(models.Feature, models.Dataset.study_id, models.Dataset.name.label("dataset_name"), models.Dataset.modality)
-            .join(models.Dataset, models.Feature.dataset_id == models.Dataset.id)
-            .where(
-                models.Dataset.is_deleted.is_(False),
-                models.Feature.name.ilike(like_q),
+        # Search features: name across all datasets (when features field is enabled)
+        if "features" in enabled_fields:
+            feat_stmt = (
+                select(models.Feature, models.Dataset.study_id, models.Dataset.name.label("dataset_name"), models.Dataset.modality)
+                .join(models.Dataset, models.Feature.dataset_id == models.Dataset.id)
+                .where(
+                    models.Dataset.is_deleted.is_(False),
+                    models.Feature.name.ilike(like_q),
+                )
+                .order_by(asc(models.Feature.id))
+                .limit(200)
             )
-            .order_by(asc(models.Feature.id))
-            .limit(200)
-        )
-        feat_result = await session.execute(feat_stmt)
-        feat_rows = feat_result.all()
+            feat_result = await session.execute(feat_stmt)
+            feat_rows = feat_result.all()
 
-        # Deduplicate by dataset to avoid flooding the matches list
-        seen_feat_datasets: set = set()
-        for row in feat_rows:
-            feat = row[0]
-            study_id = row[1]
-            ds_name = row[2]
-            modality = row[3]
-            key_tuple = (feat.dataset_id, feat.name[:_FEATURE_NAME_KEY_LENGTH])
-            if key_tuple not in seen_feat_datasets:
-                seen_feat_datasets.add(key_tuple)
-                dataset_matches.append({
-                    "dataset_id": feat.dataset_id,
-                    "dataset_name": ds_name,
-                    "study_id": study_id,
-                    "modality": modality,
-                    "match_type": "feature",
-                    "matched_fields": [{"field": "feature_name", "snippet": feat.name}],
-                })
-                if study_id is not None:
-                    extra_study_ids.add(study_id)
+            # Deduplicate by dataset to avoid flooding the matches list
+            seen_feat_datasets: set = set()
+            for row in feat_rows:
+                feat = row[0]
+                study_id = row[1]
+                ds_name = row[2]
+                modality = row[3]
+                key_tuple = (feat.dataset_id, feat.name[:_FEATURE_NAME_KEY_LENGTH])
+                if key_tuple not in seen_feat_datasets:
+                    seen_feat_datasets.add(key_tuple)
+                    dataset_matches.append({
+                        "dataset_id": feat.dataset_id,
+                        "dataset_name": ds_name,
+                        "study_id": study_id,
+                        "modality": modality,
+                        "match_type": "feature",
+                        "matched_fields": [{"field": "feature_name", "snippet": feat.name}],
+                    })
+                    if study_id is not None:
+                        extra_study_ids.add(study_id)
+
+        # Search samples: name across all datasets (when samples field is enabled)
+        if "samples" in enabled_fields:
+            sample_stmt = (
+                select(models.Sample, models.Dataset.study_id, models.Dataset.name.label("dataset_name"), models.Dataset.modality)
+                .join(models.Dataset, models.Sample.dataset_id == models.Dataset.id)
+                .where(
+                    models.Dataset.is_deleted.is_(False),
+                    models.Sample.name.ilike(like_q),
+                )
+                .order_by(asc(models.Sample.id))
+                .limit(200)
+            )
+            sample_result = await session.execute(sample_stmt)
+            sample_rows = sample_result.all()
+
+            # Deduplicate by dataset to avoid flooding the matches list
+            seen_sample_datasets: set = set()
+            for row in sample_rows:
+                sample = row[0]
+                study_id = row[1]
+                ds_name = row[2]
+                modality = row[3]
+                if sample.dataset_id not in seen_sample_datasets:
+                    seen_sample_datasets.add(sample.dataset_id)
+                    dataset_matches.append({
+                        "dataset_id": sample.dataset_id,
+                        "dataset_name": ds_name,
+                        "study_id": study_id,
+                        "modality": modality,
+                        "match_type": "sample",
+                        "matched_fields": [{"field": "sample_name", "snippet": sample.name}],
+                    })
+                    if study_id is not None:
+                        extra_study_ids.add(study_id)
 
     # ── Collect all matched study IDs ────────────────────────────────────────
     all_matched_study_ids = study_ids_from_studies | extra_study_ids
