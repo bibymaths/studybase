@@ -53,10 +53,10 @@ export function LandingParticlesBackground() {
   const isDark = resolvedTheme === "dark";
 
   // Theme-matched particle config:
-  //   – indigo-500 (#6366f1) in light mode, indigo-400 (#818cf8) in dark mode
-  //   – moderate density, subtle links, gentle motion
-  //   – hover-grab to subtly attract nearby links; click-push adds a couple of
-  //     particles so the page feels lively without becoming noisy
+  //   – particle dots: indigo-500 (#6366f1) light / indigo-400 (#818cf8) dark
+  //   – edge (link) color: near-black gray in light mode, near-white gray in dark
+  //   – 250 particles for good coverage; link opacity 0.3, width 1
+  //   – hover-grab; click-push adds 2 particles
   const options: ISourceOptions = useMemo(
     () => ({
       detectRetina: true,
@@ -64,15 +64,16 @@ export function LandingParticlesBackground() {
       background: { color: { value: "transparent" } },
       particles: {
         number: {
-          value: 55,
+          value: 250,
           density: { enable: true, area: 900 },
         },
         color: { value: isDark ? "#818cf8" : "#6366f1" },
         links: {
           enable: true,
           distance: 130,
-          color: isDark ? "#818cf8" : "#6366f1",
-          opacity: isDark ? 0.18 : 0.15,
+          // Dark: near-white (#cbd5e1 slate-300); Light: near-black (#374151 gray-700)
+          color: isDark ? "#cbd5e1" : "#374151",
+          opacity: 0.3,
           width: 1,
         },
         shape: { type: "circle" },
