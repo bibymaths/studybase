@@ -26,9 +26,12 @@ export default function Navbar() {
 
           {/* Nav Links + Theme Toggle */}
           <div className="flex items-center gap-6">
-            <span className="text-sm font-medium text-gray-400 dark:text-gray-500 cursor-default select-none">
+            <Link
+              href="https://bibymaths.github.io/platform-dev/"
+              className="text-sm font-medium text-gray-600 dark:text-gray-300 hover:text-indigo-500 dark:hover:text-cyan-400 transition-colors"
+            >
               Docs
-            </span>
+            </Link>
             <Link
               href="/about"
               className="text-sm font-medium text-gray-600 dark:text-gray-300 hover:text-indigo-500 dark:hover:text-cyan-400 transition-colors"
