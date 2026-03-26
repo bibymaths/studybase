@@ -1,0 +1,94 @@
+"use client";
+
+import { useEffect, useState, useMemo } from "react";
+import Particles, { initParticlesEngine } from "@tsparticles/react";
+import { loadSlim } from "@tsparticles/slim";
+import { useTheme } from "next-themes";
+import type { ISourceOptions } from "@tsparticles/engine";
+
+// Module-level flag: the tsparticles engine must only be initialised once per
+// page load.  Re-calling initParticlesEngine on component remounts would throw.
+let _engineReady = false;
+
+export function LandingParticlesBackground() {
+  const [engineReady, setEngineReady] = useState(_engineReady);
+  const { resolvedTheme } = useTheme();
+
+  useEffect(() => {
+    if (_engineReady) return;
+    initParticlesEngine(async (engine) => {
+      await loadSlim(engine);
+    }).then(() => {
+      _engineReady = true;
+      setEngineReady(true);
+    });
+  }, []);
+
+  const isDark = resolvedTheme === "dark";
+
+  // Theme-matched particle config:
+  //   – indigo-500 (#6366f1) in light mode, indigo-400 (#818cf8) in dark mode
+  //   – moderate density, subtle links, gentle motion
+  //   – hover-grab to subtly attract nearby links; click-push adds a couple of
+  //     particles so the page feels lively without becoming noisy
+  const options: ISourceOptions = useMemo(
+    () => ({
+      detectRetina: true,
+      fpsLimit: 60,
+      background: { color: { value: "transparent" } },
+      particles: {
+        number: {
+          value: 55,
+          density: { enable: true, area: 900 },
+        },
+        color: { value: isDark ? "#818cf8" : "#6366f1" },
+        links: {
+          enable: true,
+          distance: 130,
+          color: isDark ? "#818cf8" : "#6366f1",
+          opacity: isDark ? 0.18 : 0.15,
+          width: 1,
+        },
+        shape: { type: "circle" },
+        opacity: { value: isDark ? 0.5 : 0.35 },
+        size: { value: { min: 1.5, max: 3 } },
+        move: {
+          enable: true,
+          speed: 1.2,
+          direction: "none",
+          random: true,
+          straight: false,
+          outModes: { default: "out" },
+        },
+      },
+      interactivity: {
+        // Detect on the window so the canvas itself does not swallow pointer
+        // events intended for foreground buttons/links.
+        detectsOn: "window",
+        events: {
+          onHover: { enable: true, mode: "grab" },
+          onClick: { enable: true, mode: "push" },
+          resize: { enable: true },
+        },
+        modes: {
+          grab: { distance: 140, links: { opacity: 0.45 } },
+          push: { quantity: 2 },
+        },
+      },
+    }),
+    [isDark]
+  );
+
+  if (!engineReady) return null;
+
+  return (
+    <Particles
+      id="tsparticles"
+      // pointer-events:none lets all mouse/touch events pass through to the
+      // content layer above.  The window-level interactivity above still reads
+      // cursor position for the grab effect.
+      className="absolute inset-0 h-full w-full [&>canvas]:pointer-events-none"
+      options={options}
+    />
+  );
+}
