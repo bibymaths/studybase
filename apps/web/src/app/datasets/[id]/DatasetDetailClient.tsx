@@ -3,6 +3,7 @@ import MatrixClient from './MatrixClient';
 import TimeSeriesChart from './TimeSeriesChart';
 import TrajectoryGrid from './TrajectoryGrid';
 import DatasetDistributionView from './DatasetDistributionView';
+import BackButton from '@/components/ui/BackButton';
 
 import { DataTable, RecordTabs, MatrixView } from '@bioinfo/ui';
 import type { ColumnDef } from '@tanstack/react-table';
@@ -48,6 +49,7 @@ export default function DatasetDetailClient({
 
   return (
     <div className="p-6 space-y-6">
+      <BackButton fallback="/studies" label="Back to Studies" />
       <h1 className="text-2xl font-semibold text-gray-800">Dataset {datasetId}</h1>
       <RecordTabs
         tabs={[

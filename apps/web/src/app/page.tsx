@@ -39,17 +39,27 @@ export default function HomePage() {
             datasets — with zero compute overhead on the client side.
           </p>
           <div className="mt-10 flex flex-wrap justify-center gap-4">
-            <Link
-              href="/studies"
-              className="rounded-lg bg-indigo-600 px-6 py-3 text-sm font-semibold text-white shadow hover:bg-indigo-700 transition-colors"
-            >
+            <Link href="/studies" className="browse-btn" aria-label="Browse Studies">
+              <span className="browse-btn__shine" aria-hidden="true" />
+              {/* Arrow icon */}
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M5 12h14M12 5l7 7-7 7" />
+              </svg>
               Browse Studies
             </Link>
-            <Link
-              href="/about"
-              className="rounded-lg border border-gray-300 dark:border-gray-600 px-6 py-3 text-sm font-semibold text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
-            >
-              Learn More
+            <Link href="/about" className="rm-btn" aria-label="Read More about ChronosPTM">
+              <span className="rm-btn__label">Read More</span>
             </Link>
           </div>
         </div>
