@@ -620,26 +620,7 @@ function StudiesSearchPanelInner() {
     <div className="space-y-5">
       {/* ── Search bar ──────────────────────────────────────────────────────── */}
       <div role="search" aria-label="Search studies and features">
-        <div className="relative">
-          <span
-            aria-hidden="true"
-            className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none"
-          >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              className="h-4 w-4"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              strokeWidth={2}
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M21 21l-4.35-4.35M17 11A6 6 0 1 1 5 11a6 6 0 0 1 12 0z"
-              />
-            </svg>
-          </span>
+        <label htmlFor="studies-search-input" className="search-label">
           <input
             id="studies-search-input"
             type="search"
@@ -651,18 +632,43 @@ function StudiesSearchPanelInner() {
             aria-label="Search studies, genes, features"
             aria-describedby="search-hint"
             aria-busy={searchFetching}
-            className="w-full pl-9 pr-10 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400 focus:border-transparent bg-white shadow-sm"
           />
+
+          {/* Search icon — CSS shows it as a sibling after input when input has a value */}
+          <svg
+            className="search-icon"
+            aria-hidden="true"
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={2}
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M21 21l-4.35-4.35M17 11A6 6 0 1 1 5 11a6 6 0 0 1 12 0z"
+            />
+          </svg>
+
+          {/* Slash visual badge — visible when input is empty */}
+          {!searchFetching && !inputValue && (
+            <span className="search-slash-icon" aria-hidden="true">
+              /
+            </span>
+          )}
+
+          {/* Clear button — shown when there is a value and not loading */}
           {inputValue && !searchFetching && (
             <button
               type="button"
               aria-label="Clear search"
               onClick={handleClear}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 rounded"
+              className="search-clear-btn"
             >
               <svg
                 xmlns="http://www.w3.org/2000/svg"
-                className="h-4 w-4"
+                style={{ width: 14, height: 14 }}
                 viewBox="0 0 20 20"
                 fill="currentColor"
                 aria-hidden="true"
@@ -675,12 +681,14 @@ function StudiesSearchPanelInner() {
               </svg>
             </button>
           )}
+
+          {/* Loading spinner */}
           {searchFetching && (
-            <span className="absolute right-3 top-1/2 -translate-y-1/2">
+            <span className="search-spinner">
               <Spinner small />
             </span>
           )}
-        </div>
+        </label>
         <p
           id="search-hint"
           className="mt-1 text-xs text-gray-400"
@@ -1064,15 +1072,18 @@ export default function StudiesSearchPanel() {
   return (
     <Suspense
       fallback={
-        <div className="relative">
+        <label className="search-label" aria-label="Search studies, genes, features">
           <input
             type="search"
             disabled
             placeholder="Search studies, genes, features…"
             aria-label="Search studies, genes, features"
-            className="w-full pl-9 py-2.5 border border-gray-300 rounded-lg text-sm bg-white shadow-sm opacity-60"
+            className="search-disabled"
           />
-        </div>
+          <span className="search-slash-icon" aria-hidden="true">
+            /
+          </span>
+        </label>
       }
     >
       <StudiesSearchPanelInner />
