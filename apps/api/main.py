@@ -13,7 +13,7 @@ import json
 import re
 import tempfile
 import zipfile
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional, List, Dict, Any, Tuple
 
 from pathlib import Path
@@ -233,14 +233,14 @@ async def create_dataset_version(
         version_tag=f"v{new_version}",
         is_archived=False,
         previous_version_id=current.id,
-        created_at=datetime.utcnow(),
-        updated_at=datetime.utcnow(),
+        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
     )
     session.add(new_dataset)
 
     # Archive the current version.
     current.is_archived = True
-    current.updated_at = datetime.utcnow()
+    current.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
 
     try:
         await session.commit()
@@ -1259,7 +1259,7 @@ async def search(
 @app.get("/health", tags=["health"])
 async def health() -> Dict[str, Any]:
     """Simple health check."""
-    return {"status": "ok", "timestamp": datetime.utcnow().isoformat()}
+    return {"status": "ok", "timestamp": datetime.now(timezone.utc).replace(tzinfo=None).isoformat()}
 
 
 # ---------------------------------------------------------------------------
@@ -1281,7 +1281,7 @@ async def delete_study(
     if study is None:
         raise HTTPException(status_code=404, detail="Study not found")
     study.is_deleted = True
-    study.updated_at = datetime.utcnow()
+    study.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
     await session.commit()
     return {"deleted": True, "id": study_id}
 
@@ -1301,7 +1301,7 @@ async def delete_dataset(
     if dataset is None:
         raise HTTPException(status_code=404, detail="Dataset not found")
     dataset.is_deleted = True
-    dataset.updated_at = datetime.utcnow()
+    dataset.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
     await session.commit()
     return {"deleted": True, "id": dataset_id}
 
@@ -1681,7 +1681,7 @@ async def update_study_ontology(
         raise HTTPException(status_code=404, detail="Study not found")
 
     study.ontology = body.ontology
-    study.updated_at = datetime.utcnow()
+    study.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
     await session.commit()
     await session.refresh(study)
 

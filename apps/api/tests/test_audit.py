@@ -10,13 +10,13 @@ insert AuditLog rows directly via the ORM to exercise the model and the
 """
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 
 import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-import models
+from apps.api import models
 
 
 # ---------------------------------------------------------------------------
@@ -27,8 +27,8 @@ async def _create_study(db: AsyncSession, name: str = "Audit Study") -> models.S
     study = models.Study(
         name=name,
         description="for audit tests",
-        created_at=datetime.utcnow(),
-        updated_at=datetime.utcnow(),
+        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
         is_deleted=False,
     )
     db.add(study)
@@ -41,8 +41,8 @@ async def _create_dataset(db: AsyncSession, study_id: int) -> models.Dataset:
         study_id=study_id,
         name="Audit Dataset",
         modality="rna_seq",
-        created_at=datetime.utcnow(),
-        updated_at=datetime.utcnow(),
+        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
         is_deleted=False,
     )
     db.add(dataset)
@@ -57,7 +57,7 @@ async def _create_measurement(
         sample_id=sample_id,
         feature_id=feature_id,
         value=1.0,
-        created_at=datetime.utcnow(),
+        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
         is_deleted=False,
     )
     db.add(meas)
@@ -169,8 +169,8 @@ async def test_soft_delete_measurement(client: AsyncClient, db_session: AsyncSes
         name="MeasSample",
         sample_type="test",
         meta={},
-        created_at=datetime.utcnow(),
-        updated_at=datetime.utcnow(),
+        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
     )
     db_session.add(sample)
     await db_session.flush()
@@ -222,8 +222,8 @@ async def test_soft_delete_measurement_twice(client: AsyncClient, db_session: As
         name="MeasTwiceSample",
         sample_type="test",
         meta={},
-        created_at=datetime.utcnow(),
-        updated_at=datetime.utcnow(),
+        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
     )
     db_session.add(sample)
     await db_session.flush()
@@ -266,7 +266,7 @@ async def test_audit_log_model_and_endpoint(client: AsyncClient, db_session: Asy
     The trigger records soft-deletes (UPDATE where is_deleted flips false → true)
     as operation='DELETE', matching what these test rows represent.
     """
-    now = datetime.utcnow()
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
 
     # INSERT entry
     log_insert = models.AuditLog(
@@ -328,7 +328,7 @@ async def test_audit_log_model_and_endpoint(client: AsyncClient, db_session: Asy
 
 @pytest.mark.asyncio
 async def test_audit_log_filter_by_table(client: AsyncClient, db_session: AsyncSession):
-    now = datetime.utcnow()
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
     log = models.AuditLog(
         table_name="datasets",
         record_id=888,

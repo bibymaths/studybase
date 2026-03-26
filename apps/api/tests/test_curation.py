@@ -3,7 +3,7 @@ Tests for the Curator Dashboard API endpoints:
   GET  /admin/curation
   PATCH /admin/studies/{id}/ontology
 """
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import AsyncGenerator
 
 import pytest
@@ -11,9 +11,9 @@ import pytest_asyncio
 from httpx import AsyncClient, ASGITransport
 from sqlalchemy.ext.asyncio import AsyncSession
 
-import models
-from database import get_session
-from main import app, require_admin_key
+from apps.api import models
+from apps.api.database import get_session
+from apps.api.main import app, require_admin_key
 
 
 # ---------------------------------------------------------------------------
@@ -90,8 +90,8 @@ async def test_curation_includes_study_and_datasets(
     study = models.Study(
         name="Curation Study",
         description="desc",
-        created_at=datetime.utcnow(),
-        updated_at=datetime.utcnow(),
+        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
     )
     db_session.add(study)
     await db_session.flush()
@@ -105,8 +105,8 @@ async def test_curation_includes_study_and_datasets(
         version=1,
         version_tag="v1",
         is_archived=False,
-        created_at=datetime.utcnow(),
-        updated_at=datetime.utcnow(),
+        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
     )
     db_session.add(ds)
     await db_session.commit()
@@ -135,8 +135,8 @@ async def test_curation_excludes_deleted_studies(
     study = models.Study(
         name="Deleted Study",
         is_deleted=True,
-        created_at=datetime.utcnow(),
-        updated_at=datetime.utcnow(),
+        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
     )
     db_session.add(study)
     await db_session.commit()
@@ -154,8 +154,8 @@ async def test_curation_excludes_deleted_datasets(
     """Soft-deleted datasets must not appear in the study's dataset list."""
     study = models.Study(
         name="Study With Deleted DS",
-        created_at=datetime.utcnow(),
-        updated_at=datetime.utcnow(),
+        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
     )
     db_session.add(study)
     await db_session.flush()
@@ -165,16 +165,16 @@ async def test_curation_excludes_deleted_datasets(
         name="AliveDS",
         modality="rna_seq",
         is_deleted=False,
-        created_at=datetime.utcnow(),
-        updated_at=datetime.utcnow(),
+        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
     )
     ds_dead = models.Dataset(
         study_id=study.id,
         name="DeadDS",
         modality="rna_seq",
         is_deleted=True,
-        created_at=datetime.utcnow(),
-        updated_at=datetime.utcnow(),
+        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
     )
     db_session.add_all([ds_alive, ds_dead])
     await db_session.commit()
@@ -196,8 +196,8 @@ async def test_curation_excludes_archived_datasets(
     """Archived datasets must not appear in the study's dataset list."""
     study = models.Study(
         name="Study With Archived DS",
-        created_at=datetime.utcnow(),
-        updated_at=datetime.utcnow(),
+        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
     )
     db_session.add(study)
     await db_session.flush()
@@ -210,8 +210,8 @@ async def test_curation_excludes_archived_datasets(
         is_archived=False,
         version=2,
         version_tag="v2",
-        created_at=datetime.utcnow(),
-        updated_at=datetime.utcnow(),
+        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
     )
     ds_archived = models.Dataset(
         study_id=study.id,
@@ -221,8 +221,8 @@ async def test_curation_excludes_archived_datasets(
         is_archived=True,
         version=1,
         version_tag="v1",
-        created_at=datetime.utcnow(),
-        updated_at=datetime.utcnow(),
+        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
     )
     db_session.add_all([ds_active, ds_archived])
     await db_session.commit()
@@ -245,8 +245,8 @@ async def test_curation_ontology_completeness_zero(
     study = models.Study(
         name="No Ontology Study",
         ontology=None,
-        created_at=datetime.utcnow(),
-        updated_at=datetime.utcnow(),
+        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
     )
     db_session.add(study)
     await db_session.commit()
@@ -267,8 +267,8 @@ async def test_curation_ontology_completeness_partial(
     study = models.Study(
         name="Partial Ontology Study",
         ontology={"ncbi_taxon_id": 9606, "disease": "MONDO:0005148"},
-        created_at=datetime.utcnow(),
-        updated_at=datetime.utcnow(),
+        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
     )
     db_session.add(study)
     await db_session.commit()
@@ -294,8 +294,8 @@ async def test_curation_ontology_completeness_full(
             "tissue": "pancreas",
             "cell_type": "beta cell",
         },
-        created_at=datetime.utcnow(),
-        updated_at=datetime.utcnow(),
+        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
     )
     db_session.add(study)
     await db_session.commit()
@@ -319,8 +319,8 @@ async def test_patch_ontology_success(client: AsyncClient, db_session: AsyncSess
     study = models.Study(
         name="Patchable Study",
         ontology=None,
-        created_at=datetime.utcnow(),
-        updated_at=datetime.utcnow(),
+        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
     )
     db_session.add(study)
     await db_session.commit()
@@ -355,8 +355,8 @@ async def test_patch_ontology_full_completeness(
     study = models.Study(
         name="Full Patch Study",
         ontology={"ncbi_taxon_id": 9606},
-        created_at=datetime.utcnow(),
-        updated_at=datetime.utcnow(),
+        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
     )
     db_session.add(study)
     await db_session.commit()
@@ -383,8 +383,8 @@ async def test_patch_ontology_persists(client: AsyncClient, db_session: AsyncSes
     study = models.Study(
         name="Persist Test Study",
         ontology=None,
-        created_at=datetime.utcnow(),
-        updated_at=datetime.utcnow(),
+        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
     )
     db_session.add(study)
     await db_session.commit()

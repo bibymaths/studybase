@@ -7,14 +7,14 @@ backend provided by the shared test fixtures.
 """
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 
 import pandas as pd
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-import models
-from validate_dataset_qc import (
+from apps.api import models
+from apps.api.validate_dataset_qc import (
     SPARSITY_THRESHOLD_PCT,
     STATUS_OK,
     STATUS_REQUIRES_CURATOR_REVIEW,
@@ -134,8 +134,8 @@ async def _make_dataset(db: AsyncSession, name: str, modality: str = "time_serie
     study = models.Study(
         name=f"Study for {name}",
         description="auto-created by test",
-        created_at=datetime.utcnow(),
-        updated_at=datetime.utcnow(),
+        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
     )
     db.add(study)
     await db.flush()
@@ -144,8 +144,8 @@ async def _make_dataset(db: AsyncSession, name: str, modality: str = "time_serie
         study_id=study.id,
         name=name,
         modality=modality,
-        created_at=datetime.utcnow(),
-        updated_at=datetime.utcnow(),
+        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
     )
     db.add(dataset)
     await db.commit()

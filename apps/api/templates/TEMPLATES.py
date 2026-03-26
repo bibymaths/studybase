@@ -157,7 +157,7 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 import models
-from datetime import datetime
+from datetime import datetime, timezone
 
 
 @pytest.mark.asyncio
@@ -172,7 +172,7 @@ async def test_list_my_entity_with_data(client: AsyncClient, db_session: AsyncSe
     entity = models.MyEntity(
         name="Test Entity",
         entity_type="custom",
-        created_at=datetime.utcnow(),
+        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
     )
     db_session.add(entity)
     await db_session.commit()
