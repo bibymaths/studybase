@@ -3,19 +3,25 @@
 .filtersSidebar {
   flex-shrink: 0;
   overflow: hidden;
-  transition: width 0.25s ease, min-width 0.25s ease, opacity 0.2s ease;
+  transition: width 0.25s ease, min-width 0.25s ease, opacity 0.2s ease, visibility 0s linear 0s;
 }
 
 .filtersSidebarOpen {
   width: 210px;
   min-width: 210px;
   opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
 }
 
 .filtersSidebarClosed {
   width: 0;
   min-width: 0;
   opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  /* Delay visibility change until after the opacity/width transition completes */
+  transition: width 0.25s ease, min-width 0.25s ease, opacity 0.2s ease, visibility 0s linear 0.25s;
 }
 
 /* ── Custom checkbox (scoped — does not affect other checkboxes in the app) ─ */

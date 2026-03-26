@@ -782,10 +782,14 @@ async def search_studies(
     reserved = {"q", "limit", "cursor", "fields"}
 
     # Parse enabled fields; default to all when not specified.
+    # Frontend may send fields=_none to indicate "search nothing" (all checkboxes unchecked).
     if fields:
-        enabled_fields = {f.strip() for f in fields.split(",") if f.strip() in _all_search_fields}
-        if not enabled_fields:
-            enabled_fields = _all_search_fields
+        if fields.strip() == "_none":
+            enabled_fields: set = set()
+        else:
+            enabled_fields = {f.strip() for f in fields.split(",") if f.strip() in _all_search_fields}
+            if not enabled_fields:
+                enabled_fields = _all_search_fields
     else:
         enabled_fields = _all_search_fields
 
@@ -811,12 +815,28 @@ async def search_studies(
     search_study_level = "study" in enabled_fields or "description" in enabled_fields
     if q and search_study_level:
         if is_postgres:
-            # The tsvector covers both name and description; use it when either field is enabled.
-            study_stmt = study_stmt.where(
-                models.Study.search_vector.op("@@")(
-                    func.plainto_tsquery("english", q)
+            # On PostgreSQL, honor field scoping:
+            # - if both study and description are enabled, use the combined search_vector;
+            # - otherwise, build field-specific to_tsvector conditions.
+            if "study" in enabled_fields and "description" in enabled_fields:
+                study_stmt = study_stmt.where(
+                    models.Study.search_vector.op("@@")(
+                        func.plainto_tsquery("english", q)
+                    )
                 )
-            )
+            else:
+                tsquery = func.plainto_tsquery("english", q)
+                study_conditions = []
+                if "study" in enabled_fields:
+                    study_conditions.append(
+                        func.to_tsvector("english", models.Study.name).op("@@")(tsquery)
+                    )
+                if "description" in enabled_fields:
+                    study_conditions.append(
+                        func.to_tsvector("english", models.Study.description).op("@@")(tsquery)
+                    )
+                if study_conditions:
+                    study_stmt = study_stmt.where(or_(*study_conditions))
         else:
             like_q = f"%{q.lower()}%"
             study_conditions = []
@@ -879,8 +899,11 @@ async def search_studies(
         if ds_conditions:
             ds_stmt = (
                 select(models.Dataset)
+                .join(models.Study, models.Dataset.study_id == models.Study.id)
                 .where(
                     models.Dataset.is_deleted.is_(False),
+                    models.Dataset.is_archived.is_(False),
+                    models.Study.is_deleted.is_(False),
                     or_(*ds_conditions),
                 )
                 .order_by(asc(models.Dataset.id))
@@ -914,8 +937,11 @@ async def search_studies(
             feat_stmt = (
                 select(models.Feature, models.Dataset.study_id, models.Dataset.name.label("dataset_name"), models.Dataset.modality)
                 .join(models.Dataset, models.Feature.dataset_id == models.Dataset.id)
+                .join(models.Study, models.Dataset.study_id == models.Study.id)
                 .where(
                     models.Dataset.is_deleted.is_(False),
+                    models.Dataset.is_archived.is_(False),
+                    models.Study.is_deleted.is_(False),
                     models.Feature.name.ilike(like_q),
                 )
                 .order_by(asc(models.Feature.id))
@@ -924,34 +950,44 @@ async def search_studies(
             feat_result = await session.execute(feat_stmt)
             feat_rows = feat_result.all()
 
-            # Deduplicate by dataset to avoid flooding the matches list
-            seen_feat_datasets: set = set()
+            # Deduplicate by dataset_id; aggregate up to FEATURE_MATCH_MAX matched feature names per dataset.
+            _FEATURE_MATCH_MAX = 5
+            seen_feat_datasets: Dict[int, Dict[str, Any]] = {}
             for row in feat_rows:
                 feat = row[0]
                 study_id = row[1]
                 ds_name = row[2]
                 modality = row[3]
-                key_tuple = (feat.dataset_id, feat.name[:_FEATURE_NAME_KEY_LENGTH])
-                if key_tuple not in seen_feat_datasets:
-                    seen_feat_datasets.add(key_tuple)
-                    dataset_matches.append({
+                existing_match = seen_feat_datasets.get(feat.dataset_id)
+                if existing_match is None:
+                    match_entry: Dict[str, Any] = {
                         "dataset_id": feat.dataset_id,
                         "dataset_name": ds_name,
                         "study_id": study_id,
                         "modality": modality,
                         "match_type": "feature",
                         "matched_fields": [{"field": "feature_name", "snippet": feat.name}],
-                    })
+                    }
+                    dataset_matches.append(match_entry)
+                    seen_feat_datasets[feat.dataset_id] = match_entry
                     if study_id is not None:
                         extra_study_ids.add(study_id)
+                else:
+                    matched_fields_list = existing_match.get("matched_fields") or []
+                    if len(matched_fields_list) < _FEATURE_MATCH_MAX:
+                        matched_fields_list.append({"field": "feature_name", "snippet": feat.name})
+                        existing_match["matched_fields"] = matched_fields_list
 
         # Search samples: name across all datasets (when samples field is enabled)
         if "samples" in enabled_fields:
             sample_stmt = (
                 select(models.Sample, models.Dataset.study_id, models.Dataset.name.label("dataset_name"), models.Dataset.modality)
                 .join(models.Dataset, models.Sample.dataset_id == models.Dataset.id)
+                .join(models.Study, models.Dataset.study_id == models.Study.id)
                 .where(
                     models.Dataset.is_deleted.is_(False),
+                    models.Dataset.is_archived.is_(False),
+                    models.Study.is_deleted.is_(False),
                     models.Sample.name.ilike(like_q),
                 )
                 .order_by(asc(models.Sample.id))
@@ -1064,12 +1100,20 @@ async def search_studies(
         measurement_info["measurement_types"] = []
 
     # Matrix info — dataset-level summary
+    # datasets_with_accessions: count datasets whose parent study has accession data.
+    study_ids_with_accessions = {
+        s.id
+        for s in all_studies
+        if s.accessions and len(s.accessions) > 0
+    }
+    datasets_with_accessions_count = sum(
+        1
+        for ds in agg_datasets
+        if getattr(ds, "study_id", None) in study_ids_with_accessions
+    )
     matrix_info = {
         "total_datasets": len(agg_datasets),
-        "datasets_with_accessions": sum(
-            1 for s in all_studies
-            if s.accessions and len(s.accessions) > 0
-        ),
+        "datasets_with_accessions": datasets_with_accessions_count,
         "accession_sources": sorted({
             src
             for s in all_studies
@@ -1084,7 +1128,10 @@ async def search_studies(
         "data": [schemas.StudySummary.model_validate(item) for item in study_items],
         "next_cursor": next_cursor,
         "match_summary": {
-            "total_studies": len(all_studies),
+            # total_studies reflects the paginated study_items set (what is returned in data).
+            # Additional studies found via dataset/feature/sample matches are surfaced via
+            # dataset_matches provenance and included in aggregations, but not in data.
+            "total_studies": len(study_items),
             "total_dataset_matches": len(dataset_matches),
             "total_datasets": len(agg_datasets),
         },

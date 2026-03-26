@@ -457,6 +457,9 @@ function FiltersSidebar({
     <aside
       id="search-filters-sidebar"
       aria-label="Search field filters"
+      aria-hidden={!open}
+      // @ts-expect-error — inert is a valid HTML attribute (WHATWG spec) not yet in React's TS types
+      inert={!open ? '' : undefined}
       className={`${styles.filtersSidebar} ${open ? styles.filtersSidebarOpen : styles.filtersSidebarClosed}`}
     >
       {/* Inner container — fixed width so content doesn't reflow while animating */}
@@ -511,6 +514,8 @@ function StudiesSearchPanelInner() {
   const urlFields = searchParams.get('fields');
   const [enabledFields, setEnabledFields] = useState<Set<SearchField>>(() => {
     if (!urlFields) return new Set(ALL_SEARCH_FIELDS);
+    // _none sentinel means all checkboxes unchecked
+    if (urlFields === '_none') return new Set<SearchField>();
     const parsed = urlFields.split(',').filter(
       (f): f is SearchField => (ALL_SEARCH_FIELDS as readonly string[]).includes(f),
     );
@@ -526,6 +531,8 @@ function StudiesSearchPanelInner() {
     }
     if (!urlFields) {
       setEnabledFields(new Set(ALL_SEARCH_FIELDS));
+    } else if (urlFields === '_none') {
+      setEnabledFields(new Set<SearchField>());
     } else {
       const parsed = urlFields.split(',').filter(
         (f): f is SearchField => (ALL_SEARCH_FIELDS as readonly string[]).includes(f),
@@ -546,13 +553,18 @@ function StudiesSearchPanelInner() {
         }
         const allEnabled = ALL_SEARCH_FIELDS.every((f) => next.has(f));
         const params = new URLSearchParams(searchParams.toString());
-        if (allEnabled || next.size === 0) {
+        if (allEnabled) {
+          // All selected — remove the param (default behavior)
           params.delete('fields');
+        } else if (next.size === 0) {
+          // None selected — use _none sentinel so reload/back reproduces the state
+          params.set('fields', '_none');
         } else {
           params.set('fields', [...next].sort().join(','));
         }
         ownFieldsUrlChangeRef.current = true;
-        router.replace(`${pathname}?${params.toString()}`, { scroll: false });
+        const query = params.toString();
+        router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
         return next;
       });
     },
@@ -600,7 +612,8 @@ function StudiesSearchPanelInner() {
           params.delete('q');
         }
         ownUrlChangeRef.current = true;
-        router.replace(`${pathname}?${params.toString()}`, { scroll: false });
+        const qs = params.toString();
+        router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
       }, DEBOUNCE_MS);
     },
     [router, pathname, searchParams],
@@ -613,7 +626,8 @@ function StudiesSearchPanelInner() {
     const params = new URLSearchParams(searchParams.toString());
     params.delete('q');
     ownUrlChangeRef.current = true;
-    router.replace(`${pathname}?${params.toString()}`, { scroll: false });
+    const qs = params.toString();
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
   }, [router, pathname, searchParams]);
 
   const hasQuery = committedQuery.length >= MIN_QUERY_CHARS;
@@ -1122,19 +1136,25 @@ function StudiesSearchPanelInner() {
                       </span>
                     </h2>
                     <ul className="space-y-1.5">
-                      {datasetMatches.slice(0, 12).map((dm) => (
+                      {datasetMatches.slice(0, 12).map((dm, idx) => (
                         <li
-                          key={`${dm.match_type}-${dm.dataset_id}`}
+                          key={`${dm.match_type}-${dm.dataset_id}-${idx}`}
                           className="flex flex-wrap items-start gap-2 px-3 py-2 bg-white rounded-lg border border-gray-200 text-xs"
                         >
                           <span
                             className={`shrink-0 px-1.5 py-0.5 rounded-full text-[10px] font-medium uppercase tracking-wide ${
                               dm.match_type === 'feature'
                                 ? 'bg-indigo-100 text-indigo-700'
+                                : dm.match_type === 'sample'
+                                ? 'bg-amber-100 text-amber-700'
                                 : 'bg-teal-100 text-teal-700'
                             }`}
                           >
-                            {dm.match_type === 'feature' ? 'feature' : 'dataset'}
+                            {dm.match_type === 'feature'
+                              ? 'feature'
+                              : dm.match_type === 'sample'
+                              ? 'sample'
+                              : 'dataset'}
                           </span>
                           <span className="font-medium text-gray-800 truncate max-w-[200px]">
                             {dm.dataset_name}

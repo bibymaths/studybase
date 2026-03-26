@@ -1246,15 +1246,16 @@ async def test_get_search_fields_param_scopes_to_dataset_only(client: AsyncClien
     """GET /search?fields=dataset only searches dataset names, not study names."""
     from datetime import datetime
 
-    # Study whose name matches but dataset name does NOT match
+    # Use a token that appears in the dataset name but NOT in the study name.
+    # Query "scopedatasettoken" is a substring of "ScopeDatasetTokenXYZ" (dataset)
+    # but is NOT a substring of "ScopeStudyOnlyXYZ" (study).
     study_name_match = models.Study(
-        name="FieldScopeStudyToken",
+        name="ScopeStudyOnlyXYZ",
         created_at=datetime.utcnow(),
         updated_at=datetime.utcnow(),
     )
-    # Study whose dataset name matches
     study_ds_match = models.Study(
-        name="Unrelated Study WXYZ",
+        name="UnrelatedStudyABCD",
         created_at=datetime.utcnow(),
         updated_at=datetime.utcnow(),
     )
@@ -1263,21 +1264,24 @@ async def test_get_search_fields_param_scopes_to_dataset_only(client: AsyncClien
 
     ds = models.Dataset(
         study_id=study_ds_match.id,
-        name="FieldScopeDatasetToken",
+        name="ScopeDatasetTokenXYZ",
         modality="rna_seq",
     )
     db_session.add(ds)
     await db_session.commit()
 
-    # With fields=dataset, only dataset matches should be returned
-    resp = await client.get("/search?q=fieldscopetoken&fields=dataset")
-    # The response should NOT match "FieldScopeStudyToken" study via study name
-    # but SHOULD include the dataset match for "FieldScopeDatasetToken"
+    # With fields=dataset, only dataset names are searched.
+    resp = await client.get("/search?q=scopedatasettoken&fields=dataset")
     assert resp.status_code == 200
-    # Response must still have all enriched fields
     body = resp.json()
     assert "dataset_matches" in body
     assert "modality_distribution" in body
+    # Study-name matches should be excluded when fields=dataset
+    study_names = [s["name"] for s in body["data"]]
+    assert "ScopeStudyOnlyXYZ" not in study_names
+    # Dataset-name matches should be included when fields=dataset
+    dm_names = [d["dataset_name"] for d in body["dataset_matches"]]
+    assert "ScopeDatasetTokenXYZ" in dm_names
 
 
 @pytest.mark.asyncio
