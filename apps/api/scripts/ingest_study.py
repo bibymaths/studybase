@@ -18,6 +18,10 @@ Exit codes:
 """
 from __future__ import annotations
 
+from apps.api import models
+from apps.api.manifest_schema import StudyManifest
+from apps.api.validate_dataset_qc import run_qc_pipeline
+
 import asyncio
 import json
 import logging
@@ -35,10 +39,6 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 _API_DIR = Path(__file__).resolve().parent.parent
 if str(_API_DIR) not in sys.path:
     sys.path.insert(0, str(_API_DIR))
-
-import models  # noqa: E402
-from manifest_schema import StudyManifest  # noqa: E402
-from validate_dataset_qc import run_qc_pipeline  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Logging setup

@@ -22,6 +22,7 @@ Exit codes:
 """
 from __future__ import annotations
 
+from apps.api import models
 import argparse
 import asyncio
 import logging
@@ -36,8 +37,6 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 _API_DIR = Path(__file__).resolve().parent.parent
 if str(_API_DIR) not in sys.path:
     sys.path.insert(0, str(_API_DIR))
-
-import models  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Logging setup
