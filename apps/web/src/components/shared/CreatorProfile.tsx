@@ -1,11 +1,19 @@
+import Image from "next/image";
 import { Globe, Mail } from "lucide-react";
 
 export default function CreatorProfile() {
   return (
     <div className="mx-auto max-w-sm rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-lg p-6 flex flex-col items-center gap-4">
       {/* Avatar placeholder */}
-      <div className="w-16 h-16 rounded-full bg-gradient-to-br from-cyan-400 to-indigo-500 flex items-center justify-center text-white text-2xl font-bold select-none">
-        AM
+      <div className="w-16 h-16 rounded-full overflow-hidden ring-2 ring-indigo-400 dark:ring-cyan-400">
+        <Image
+          src="/photo.png"
+          alt="Abhinav Mishra"
+          width={64}
+          height={64}
+          className="object-cover w-full h-full"
+          priority
+        />
       </div>
 
       {/* Role badge */}
