@@ -90,21 +90,23 @@ body {
   color: rgb(130, 130, 130);
 }
 
+/* Use :not(:placeholder-shown) so "has value" state matches correctly */
 .search-label input:focus + .search-slash-icon,
-.search-label input:valid + .search-slash-icon {
+.search-label input:not(:placeholder-shown) + .search-slash-icon {
   display: none;
 }
 
-.search-label input:valid ~ .search-icon {
+.search-label input:not(:placeholder-shown) ~ .search-icon {
   display: block;
 }
 
-.search-label input:valid {
+.search-label input:not(:placeholder-shown) {
   width: calc(100% - 22px);
   transform: translateX(20px);
 }
 
-.search-label svg,
+/* Only position .search-icon and .search-slash-icon absolutely, not all SVGs */
+.search-icon,
 .search-slash-icon {
   position: absolute;
   color: #7e7e7e;
@@ -169,6 +171,7 @@ body {
 /* ── Read More button ────────────────────────────────────────────────────── */
 .rm-btn {
   position: relative;
+  display: inline-block;
   padding: 13px 35px;
   background: transparent;
   font-size: 17px;
@@ -178,6 +181,7 @@ body {
   transition: all 0.3s ease-in-out;
   min-width: 165px;
   min-height: 50px;
+  text-decoration: none;
 }
 
 .rm-btn__label {
@@ -219,7 +223,7 @@ body {
 }
 
 .rm-btn[data-expanded='true'] .rm-btn__label {
-  content: 'Read less';
+  /* Label text is controlled via React state/JSX, not CSS content */
 }
 
 /* ── Dino mini-game ──────────────────────────────────────────────────────── */

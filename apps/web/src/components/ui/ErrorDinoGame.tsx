@@ -6,7 +6,6 @@ import { useEffect, useRef, useState, useCallback } from 'react';
 // Constants
 // ---------------------------------------------------------------------------
 const GROUND_Y = 12; // px from bottom kept clear for ground strip
-const DINO_LEFT = '50%'; // horizontal centre of container
 const DINO_WIDTH = 44;
 const DINO_HEIGHT = 47;
 const OBSTACLE_WIDTH = 17;
@@ -14,18 +13,8 @@ const OBSTACLE_HEIGHT = 35;
 const JUMP_HEIGHT = 60; // px upward
 const JUMP_DURATION = 500; // ms for the full jump arc
 const OBSTACLE_DURATION = 1500; // ms for obstacle to cross the field
-const TICK_INTERVAL = 50; // ms per collision-check tick (20 fps)
-const CONTAINER_WIDTH = 600; // matches .dino-loader max-width
-
-// Base64 sprite images (same as spec)
-const DINO_SPRITE =
-  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQgAAAAvAgMAAABiRrxWAAAADFBMVEX///9TU1P39/f///+TS9URAAAAAXRSTlMAQObYZgAAAPpJREFUeF7d0jFKRkEMhdGLMM307itNLALyVmHvJuzTDMjdn72E95PGFEZSmeoU4YMMgxhskvQec8YSVFX1NhGcS5ywtbmC8khcZeKq+ZWJ4F8Sr2+ZCErjkJFEfcjAc/6/BMlfcz6xHdhRthYzIZhIHMcTVY1scUUiAphK8CMSPUbieTBhvD9Lj0vyV4wklEGzHpciKGOJoBp7XDcFs4kWxxM7Ey3iZ8JbzASAvMS7XLOJHTTvEkEZSeQl7DMuwVyCasqK5+XzQRYLUJlMbPXjFcn3m8eKBSjWZMJwvGIOvViAzCbUj1VEDoqFOEQGE3SyInJQLOQMJL4B7enP1UbLXJQAAAAASUVORK5CYII=';
-
-const OBSTACLE_SPRITE =
-  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGYAAAAjCAMAAABRlI+PAAAADFBMVEX////////39/dTU1PhglcSAAAAAXRSTlMAQObYZgAAAPNJREFUeF7tlkEKwzAMBLXr//+5iQhU7gRRQkyhZI+DhwH74jhmO+oIJBVwURljuAXagG5QqkSgBLqg3JnxJ1Cb8SmQ3o6gpO85owGlOB4m2BNKJ11BSd01owGlOHkcIAuHkz6UNpPKgozPM54dADHjJuNhZiJxdQCQgZJeBczgCAAy3yhPJvcnmdC9mZwBIsQMFV5AkzHBNknFgcKM+oyDIFcfCAoy03m+jSMIcmoVZkKqSjr1fghyahRmoKRUHYLiSI1SMlCq5CDgX6BXmKkfn+oQ0KEyyrzoy8GbXJ9xrM/YjhUZgl9nnsyTCe9rgSRdV15CwRcIEu8GGQAAAABJRU5ErkJggg==';
-
-const GROUND_SPRITE =
-  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAABLAAAAAMAgMAAAAPCKxBAAAABlBMVEX///9TU1NYzE1OAAAAAXRSTlMAQObYZgAAALJJREFUeF7t1EEKAyEMhtEvMNm7sPfJEVyY+1+ltLgYAsrQCtWhbxEhQvgxIJtSZypxa/WGshgzKdbq/UihMFMlt3o/CspEYoihIMaAb6mCvM6C+BTAeyo+wN4yykV/6pVfkdLpVyI1hh7GJ6QunUoLEQlQglNP2nkQkeF8+ei9cLxMue1qxVRfk1Ej0s6AEGWfVOk0QUtnK5Xo0Lac6wpdtnQqB6VxomPaz+dgF1PaqqmeWJlz1jYUaSIAAAAASUVORK5CYII=';
+const SCORE_TICK_MS = 50; // ms between score increments (20 fps)
+const DEFAULT_CONTAINER_WIDTH = 600; // fallback before first ResizeObserver measurement
 
 // ---------------------------------------------------------------------------
 // Types
@@ -38,74 +27,85 @@ type GameState = 'idle' | 'running' | 'gameover';
 export default function ErrorDinoGame() {
   const [gameState, setGameState] = useState<GameState>('idle');
   const [score, setScore] = useState(0);
-  const [isJumping, setIsJumping] = useState(false);
-  const [dinoY, setDinoY] = useState(0); // px translateY (negative = up)
-  const [obstacleX, setObstacleX] = useState(CONTAINER_WIDTH + 50); // start off-screen right
 
   const gameStateRef = useRef<GameState>('idle');
   const isJumpingRef = useRef(false);
-  const dinoYRef = useRef(0);
-  const obstacleXRef = useRef(CONTAINER_WIDTH + 50);
+  const dinoYRef = useRef(0); // negative = upward (px)
+  const obstacleXRef = useRef(0); // px from left edge of container
   const scoreRef = useRef(0);
   const animFrameRef = useRef<number>(0);
   const obstacleStartRef = useRef<number>(0);
   const jumpStartRef = useRef<number>(0);
   const lastScoreTickRef = useRef<number>(0);
-  const gameAreaRef = useRef<HTMLDivElement>(null);
+  const containerWidthRef = useRef(DEFAULT_CONTAINER_WIDTH); // updated from ResizeObserver
 
-  // Keep refs in sync with state (to avoid stale closures in rAF callback)
-  useEffect(() => { gameStateRef.current = gameState; }, [gameState]);
-  useEffect(() => { isJumpingRef.current = isJumping; }, [isJumping]);
-  useEffect(() => { dinoYRef.current = dinoY; }, [dinoY]);
-  useEffect(() => { obstacleXRef.current = obstacleX; }, [obstacleX]);
+  // DOM refs for direct style manipulation (avoids per-frame React re-renders)
+  const gameAreaRef = useRef<HTMLDivElement>(null);
+  const dinoRef = useRef<HTMLDivElement>(null);
+  const obstacleRef = useRef<HTMLDivElement>(null);
+
+  // ── Measure container width ───────────────────────────────────────────────
+  useEffect(() => {
+    const el = gameAreaRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver((entries) => {
+      const w = entries[0]?.contentRect.width;
+      if (w) containerWidthRef.current = w;
+    });
+    ro.observe(el);
+    // Initial measurement
+    containerWidthRef.current = el.getBoundingClientRect().width || DEFAULT_CONTAINER_WIDTH;
+    return () => ro.disconnect();
+  }, []);
 
   // ── Game loop ─────────────────────────────────────────────────────────────
   const gameLoop = useCallback((timestamp: number) => {
     if (gameStateRef.current !== 'running') return;
 
-    // -- Obstacle position --
+    const containerWidth = containerWidthRef.current;
+
+    // -- Obstacle position (driven directly via DOM style) --
     const obstacleElapsed = timestamp - obstacleStartRef.current;
     const progress = obstacleElapsed / OBSTACLE_DURATION;
-    // Map 0→1 to full container width + some offscreen padding
-    const newObstacleX = CONTAINER_WIDTH + 50 - progress * (CONTAINER_WIDTH + 150);
+    const newObstacleX = containerWidth + 50 - progress * (containerWidth + 150);
     obstacleXRef.current = newObstacleX;
-    setObstacleX(newObstacleX);
+    if (obstacleRef.current) {
+      obstacleRef.current.style.left = `${newObstacleX}px`;
+    }
 
-    // Reset obstacle when it goes off-screen left
+    // Reset obstacle when it exits left edge
     if (newObstacleX < -OBSTACLE_WIDTH - 20) {
       obstacleStartRef.current = timestamp;
     }
 
-    // -- Jump arc (ease in/out) --
+    // -- Jump arc (sin curve, driven directly via DOM style) --
     if (isJumpingRef.current) {
       const jumpElapsed = timestamp - jumpStartRef.current;
       const t = Math.min(jumpElapsed / JUMP_DURATION, 1);
-      // sin curve: 0→peak→0
       const jumpY = -Math.sin(t * Math.PI) * JUMP_HEIGHT;
       dinoYRef.current = jumpY;
-      setDinoY(jumpY);
+      if (dinoRef.current) {
+        dinoRef.current.style.transform = `translateY(${jumpY}px)`;
+      }
       if (t >= 1) {
         isJumpingRef.current = false;
-        setIsJumping(false);
         dinoYRef.current = 0;
-        setDinoY(0);
+        if (dinoRef.current) dinoRef.current.style.transform = 'translateY(0px)';
       }
     }
 
-    // -- Score --
-    if (timestamp - lastScoreTickRef.current > TICK_INTERVAL) {
+    // -- Score (React state update at low frequency) --
+    if (timestamp - lastScoreTickRef.current > SCORE_TICK_MS) {
       lastScoreTickRef.current = timestamp;
       scoreRef.current += 1;
       setScore(scoreRef.current);
     }
 
     // -- Collision detection --
-    // Dino occupies approximately the left half of the container
-    // centred at CONTAINER_WIDTH/2 - DINO_WIDTH/2
-    const dinoLeft = CONTAINER_WIDTH / 2 - DINO_WIDTH / 2;
+    const dinoLeft = containerWidth / 2 - DINO_WIDTH / 2;
     const dinoRight = dinoLeft + DINO_WIDTH - 6; // 6px tolerance
-    const dinoBottom = GROUND_Y + DINO_HEIGHT; // from bottom of container
-    // dinoYRef.current is negative when jumping (upward), so subtracting it raises the top
+    const dinoBottom = GROUND_Y + DINO_HEIGHT;
+    // dinoYRef is negative when jumping → subtracting raises the top bound
     const dinoTop = dinoBottom - DINO_HEIGHT - dinoYRef.current;
 
     const obstacleLeft = newObstacleX - 4; // 4px tolerance
@@ -128,16 +128,20 @@ export default function ErrorDinoGame() {
 
   // ── Start game ────────────────────────────────────────────────────────────
   const startGame = useCallback(() => {
-    // Reset state
+    // Reset refs
     scoreRef.current = 0;
     isJumpingRef.current = false;
     dinoYRef.current = 0;
-    setScore(0);
-    setIsJumping(false);
-    setDinoY(0);
-    setObstacleX(CONTAINER_WIDTH + 50);
-    obstacleXRef.current = CONTAINER_WIDTH + 50;
+    obstacleXRef.current = containerWidthRef.current + 50;
 
+    // Reset DOM
+    if (dinoRef.current) dinoRef.current.style.transform = 'translateY(0px)';
+    if (obstacleRef.current) {
+      obstacleRef.current.style.left = `${containerWidthRef.current + 50}px`;
+    }
+
+    // Reset React state (low-frequency)
+    setScore(0);
     setGameState('running');
     gameStateRef.current = 'running';
 
@@ -148,7 +152,6 @@ export default function ErrorDinoGame() {
       animFrameRef.current = requestAnimationFrame(gameLoop);
     });
 
-    // Focus game area for keyboard input
     gameAreaRef.current?.focus();
   }, [gameLoop]);
 
@@ -156,7 +159,6 @@ export default function ErrorDinoGame() {
   const jump = useCallback(() => {
     if (gameStateRef.current !== 'running' || isJumpingRef.current) return;
     isJumpingRef.current = true;
-    setIsJumping(true);
     jumpStartRef.current = performance.now();
   }, []);
 
@@ -207,16 +209,16 @@ export default function ErrorDinoGame() {
         onClick={handleClick}
         onKeyDown={handleKeyDown}
         className="dino-loader focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 rounded cursor-pointer"
-        style={{ position: 'relative' }}
       >
         {/* Ground strip */}
         <div className="dino-ground" />
 
         {/* Dino */}
         <div
+          ref={dinoRef}
           className="dino-runner"
           style={{
-            transform: `translateY(${dinoY}px)`,
+            transform: 'translateY(0px)',
             animationPlayState: gameState === 'running' ? 'running' : 'paused',
           }}
           aria-hidden="true"
@@ -225,11 +227,12 @@ export default function ErrorDinoGame() {
         {/* Obstacle — only show while running or gameover */}
         {gameState !== 'idle' && (
           <div
+            ref={obstacleRef}
             className="dino-obstacle"
             style={{
+              left: containerWidthRef.current + 50,
               right: 'auto',
-              left: obstacleX,
-              animationName: 'none', // driven by JS
+              animationName: 'none', // position driven by JS
             }}
             aria-hidden="true"
           />

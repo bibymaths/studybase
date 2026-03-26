@@ -621,7 +621,20 @@ function StudiesSearchPanelInner() {
       {/* ── Search bar ──────────────────────────────────────────────────────── */}
       <div role="search" aria-label="Search studies and features">
         <label htmlFor="studies-search-input" className="search-label">
-          {/* Search icon (shown when input has value via CSS) */}
+          <input
+            id="studies-search-input"
+            type="search"
+            value={inputValue}
+            onChange={handleInputChange}
+            placeholder="Search studies, genes, features…"
+            autoComplete="off"
+            spellCheck={false}
+            aria-label="Search studies, genes, features"
+            aria-describedby="search-hint"
+            aria-busy={searchFetching}
+          />
+
+          {/* Search icon — CSS shows it as a sibling after input when input has a value */}
           <svg
             className="search-icon"
             aria-hidden="true"
@@ -637,19 +650,6 @@ function StudiesSearchPanelInner() {
               d="M21 21l-4.35-4.35M17 11A6 6 0 1 1 5 11a6 6 0 0 1 12 0z"
             />
           </svg>
-
-          <input
-            id="studies-search-input"
-            type="search"
-            value={inputValue}
-            onChange={handleInputChange}
-            placeholder="Search studies, genes, features…"
-            autoComplete="off"
-            spellCheck={false}
-            aria-label="Search studies, genes, features"
-            aria-describedby="search-hint"
-            aria-busy={searchFetching}
-          />
 
           {/* Slash visual badge — visible when input is empty */}
           {!searchFetching && !inputValue && (

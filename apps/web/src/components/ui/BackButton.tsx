@@ -24,7 +24,7 @@ export default function BackButton({ fallback = '/', label = 'Back' }: BackButto
     if (typeof window !== 'undefined' && window.history.length > 1) {
       router.back();
     } else {
-      router.push(fallback);
+      router.replace(fallback);
     }
   };
 
