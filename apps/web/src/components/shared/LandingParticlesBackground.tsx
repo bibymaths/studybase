@@ -6,22 +6,48 @@ import { loadSlim } from "@tsparticles/slim";
 import { useTheme } from "next-themes";
 import type { ISourceOptions } from "@tsparticles/engine";
 
-// Module-level flag: the tsparticles engine must only be initialised once per
-// page load.  Re-calling initParticlesEngine on component remounts would throw.
+// Module-level guards so the engine is initialised exactly once across all
+// mounts (including React Strict Mode's double-mount in development).
+// _engineInitPromise is set immediately before the async call so that any
+// concurrent mount (e.g. the second Strict Mode mount) awaits the same promise
+// rather than calling initParticlesEngine a second time.
 let _engineReady = false;
+let _engineInitPromise: Promise<void> | null = null;
 
 export function LandingParticlesBackground() {
   const [engineReady, setEngineReady] = useState(_engineReady);
   const { resolvedTheme } = useTheme();
 
   useEffect(() => {
-    if (_engineReady) return;
-    initParticlesEngine(async (engine) => {
-      await loadSlim(engine);
-    }).then(() => {
-      _engineReady = true;
+    // Already done — just sync local state in case this instance mounted after
+    // a sibling already completed initialisation.
+    if (_engineReady) {
       setEngineReady(true);
-    });
+      return;
+    }
+
+    let cancelled = false;
+
+    if (!_engineInitPromise) {
+      _engineInitPromise = initParticlesEngine(async (engine) => {
+        await loadSlim(engine);
+      });
+    }
+
+    _engineInitPromise
+      .then(() => {
+        if (cancelled) return;
+        _engineReady = true;
+        setEngineReady(true);
+      })
+      .catch((error) => {
+        // Prevent unhandled promise rejections if the engine fails to load.
+        console.error("Failed to initialise particles engine:", error);
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const isDark = resolvedTheme === "dark";
