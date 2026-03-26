@@ -8,7 +8,7 @@ PostgreSQL instance.
 import pytest
 from httpx import AsyncClient
 
-from api import models
+import models
 from sqlalchemy.ext.asyncio import AsyncSession
 
 
@@ -62,7 +62,7 @@ async def test_list_datasets_no_qc_metrics(client: AsyncClient, db_session: Asyn
     """List endpoint must NOT include dataset_qc_metrics to keep responses lean."""
     from datetime import datetime, timezone
 
-    study = models.Study(name="QC List Study", created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.utcnow())
+    study = models.Study(name="QC List Study", created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None))
     db_session.add(study)
     await db_session.flush()
 
@@ -92,7 +92,7 @@ async def test_get_dataset_detail_includes_qc_metrics(client: AsyncClient, db_se
     """Detail endpoint MUST include dataset_qc_metrics and all fields."""
     from datetime import datetime, timezone
 
-    study = models.Study(name="QC Detail Study", created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.utcnow())
+    study = models.Study(name="QC Detail Study", created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None))
     db_session.add(study)
     await db_session.flush()
 
@@ -286,7 +286,7 @@ async def test_dataset_matrix_pagination(client: AsyncClient, db_session: AsyncS
     """offset/limit paginates over the feature axis."""
     from datetime import datetime, timezone
 
-    study = models.Study(name="Matrix Pag Study", created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.utcnow())
+    study = models.Study(name="Matrix Pag Study", created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None))
     db_session.add(study)
     await db_session.flush()
 
@@ -348,7 +348,7 @@ async def test_dataset_matrix_feature_ids_filter(client: AsyncClient, db_session
     """feature_ids restricts the returned features and measurements."""
     from datetime import datetime, timezone
 
-    study = models.Study(name="Matrix FID Study", created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.utcnow())
+    study = models.Study(name="Matrix FID Study", created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None))
     db_session.add(study)
     await db_session.flush()
 
@@ -371,8 +371,8 @@ async def test_dataset_matrix_feature_ids_filter(client: AsyncClient, db_session
     db_session.add_all([fa, fb])
     await db_session.flush()
 
-    db_session.add(models.Measurement(sample_id=sample.id, feature_id=fa.id, value=1.1, created_at=datetime.utcnow()))
-    db_session.add(models.Measurement(sample_id=sample.id, feature_id=fb.id, value=2.2, created_at=datetime.utcnow()))
+    db_session.add(models.Measurement(sample_id=sample.id, feature_id=fa.id, value=1.1, created_at=datetime.now(timezone.utc).replace(tzinfo=None)))
+    db_session.add(models.Measurement(sample_id=sample.id, feature_id=fb.id, value=2.2, created_at=datetime.now(timezone.utc).replace(tzinfo=None)))
     await db_session.commit()
 
     # Request only feature A
@@ -391,7 +391,7 @@ async def test_dataset_matrix_sparse_nulls(client: AsyncClient, db_session: Asyn
     """Missing measurements appear as null in the flat measurements array."""
     from datetime import datetime, timezone
 
-    study = models.Study(name="Sparse Study", created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.utcnow())
+    study = models.Study(name="Sparse Study", created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None))
     db_session.add(study)
     await db_session.flush()
 
@@ -403,9 +403,9 @@ async def test_dataset_matrix_sparse_nulls(client: AsyncClient, db_session: Asyn
     await db_session.flush()
 
     s1 = models.Sample(dataset_id=dataset.id, name="Sp1", sample_type="rna", meta={},
-                       created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.utcnow())
+                       created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None))
     s2 = models.Sample(dataset_id=dataset.id, name="Sp2", sample_type="rna", meta={},
-                       created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.utcnow())
+                       created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None))
     db_session.add_all([s1, s2])
     await db_session.flush()
 
@@ -436,7 +436,7 @@ async def test_dataset_matrix_2x2_indexing(client: AsyncClient, db_session: Asyn
     """2 features × 2 samples – validates measurements[i*n_samples+j] indexing contract."""
     from datetime import datetime, timezone
 
-    study = models.Study(name="2x2 Study", created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.utcnow())
+    study = models.Study(name="2x2 Study", created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None))
     db_session.add(study)
     await db_session.flush()
 
@@ -448,9 +448,9 @@ async def test_dataset_matrix_2x2_indexing(client: AsyncClient, db_session: Asyn
     await db_session.flush()
 
     sa = models.Sample(dataset_id=dataset.id, name="SA", sample_type="rna", meta={},
-                       created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.utcnow())
+                       created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None))
     sb = models.Sample(dataset_id=dataset.id, name="SB", sample_type="rna", meta={},
-                       created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.utcnow())
+                       created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None))
     db_session.add_all([sa, sb])
     await db_session.flush()
 
@@ -462,10 +462,10 @@ async def test_dataset_matrix_2x2_indexing(client: AsyncClient, db_session: Asyn
     # Full 2×2 grid with distinct values so we can verify exact placement.
     # GA × SA = 1.0,  GA × SB = 2.0
     # GB × SA = 3.0,  GB × SB = 4.0
-    db_session.add(models.Measurement(sample_id=sa.id, feature_id=fa.id, value=1.0, created_at=datetime.utcnow()))
-    db_session.add(models.Measurement(sample_id=sb.id, feature_id=fa.id, value=2.0, created_at=datetime.utcnow()))
-    db_session.add(models.Measurement(sample_id=sa.id, feature_id=fb.id, value=3.0, created_at=datetime.utcnow()))
-    db_session.add(models.Measurement(sample_id=sb.id, feature_id=fb.id, value=4.0, created_at=datetime.utcnow()))
+    db_session.add(models.Measurement(sample_id=sa.id, feature_id=fa.id, value=1.0, created_at=datetime.now(timezone.utc).replace(tzinfo=None)))
+    db_session.add(models.Measurement(sample_id=sb.id, feature_id=fa.id, value=2.0, created_at=datetime.now(timezone.utc).replace(tzinfo=None)))
+    db_session.add(models.Measurement(sample_id=sa.id, feature_id=fb.id, value=3.0, created_at=datetime.now(timezone.utc).replace(tzinfo=None)))
+    db_session.add(models.Measurement(sample_id=sb.id, feature_id=fb.id, value=4.0, created_at=datetime.now(timezone.utc).replace(tzinfo=None)))
     await db_session.commit()
 
     resp = await client.get(f"/datasets/{dataset.id}/matrix")
@@ -501,7 +501,7 @@ async def test_dataset_matrix_measurement_type_filters_features(
     """measurement_type filters feature count and feature slice, not just measurements."""
     from datetime import datetime, timezone
 
-    study = models.Study(name="MT Filter Study", created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.utcnow())
+    study = models.Study(name="MT Filter Study", created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None))
     db_session.add(study)
     await db_session.flush()
 
@@ -555,7 +555,7 @@ async def test_list_datasets_excludes_archived_by_default(client: AsyncClient, d
     """list_datasets must not return archived datasets unless explicitly requested."""
     from datetime import datetime, timezone
 
-    study = models.Study(name="Versioning Study", created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.utcnow())
+    study = models.Study(name="Versioning Study", created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None))
     db_session.add(study)
     await db_session.flush()
 
@@ -584,7 +584,7 @@ async def test_list_datasets_include_archived(client: AsyncClient, db_session: A
     """include_archived=true returns both archived and non-archived datasets."""
     from datetime import datetime, timezone
 
-    study = models.Study(name="Arch All Study", created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.utcnow())
+    study = models.Study(name="Arch All Study", created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None))
     db_session.add(study)
     await db_session.flush()
 
@@ -613,7 +613,7 @@ async def test_list_datasets_filter_by_version_tag(client: AsyncClient, db_sessi
     """version_tag query param returns datasets with that tag including archived ones."""
     from datetime import datetime, timezone
 
-    study = models.Study(name="Tag Study", created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.utcnow())
+    study = models.Study(name="Tag Study", created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None))
     db_session.add(study)
     await db_session.flush()
 
@@ -644,7 +644,7 @@ async def test_create_new_version_increments_version_and_archives_old(
     """POST /datasets/{id}/new-version creates v2, marks v1 archived, inherits metadata, clears QC."""
     from datetime import datetime, timezone
 
-    study = models.Study(name="Version Up Study", created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.utcnow())
+    study = models.Study(name="Version Up Study", created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None))
     db_session.add(study)
     await db_session.flush()
 
@@ -690,7 +690,7 @@ async def test_create_new_version_already_archived(client: AsyncClient, db_sessi
     """POST /datasets/{id}/new-version returns 404 when dataset is already archived."""
     from datetime import datetime, timezone
 
-    study = models.Study(name="Already Arch Study", created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.utcnow())
+    study = models.Study(name="Already Arch Study", created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None))
     db_session.add(study)
     await db_session.flush()
 
@@ -711,7 +711,7 @@ async def test_list_dataset_versions(client: AsyncClient, db_session: AsyncSessi
     """GET /datasets/{id}/versions returns all versions in the lineage without QC metrics."""
     from datetime import datetime, timezone
 
-    study = models.Study(name="Versions List Study", created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.utcnow())
+    study = models.Study(name="Versions List Study", created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None))
     db_session.add(study)
     await db_session.flush()
 
@@ -760,7 +760,7 @@ async def test_create_new_version_conflict_409(client: AsyncClient, db_session: 
     """
     from datetime import datetime, timezone
 
-    study = models.Study(name="Conflict Study", created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.utcnow())
+    study = models.Study(name="Conflict Study", created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None))
     db_session.add(study)
     await db_session.flush()
 
@@ -794,7 +794,7 @@ async def test_dataset_schema_includes_versioning_fields(client: AsyncClient, db
     """Dataset list and detail responses include version, version_tag, is_archived fields."""
     from datetime import datetime, timezone
 
-    study = models.Study(name="Schema Fields Study", created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.utcnow())
+    study = models.Study(name="Schema Fields Study", created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None))
     db_session.add(study)
     await db_session.flush()
 

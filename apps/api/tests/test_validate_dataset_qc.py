@@ -13,8 +13,8 @@ import pandas as pd
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api import models
-from api.validate_dataset_qc import (
+import models
+from validate_dataset_qc import (
     SPARSITY_THRESHOLD_PCT,
     STATUS_OK,
     STATUS_REQUIRES_CURATOR_REVIEW,

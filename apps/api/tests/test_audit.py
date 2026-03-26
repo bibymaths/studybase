@@ -16,7 +16,7 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api import models
+import models
 
 
 # ---------------------------------------------------------------------------
@@ -74,8 +74,8 @@ async def test_soft_delete_study(client: AsyncClient, db_session: AsyncSession):
     study = await _create_study(db_session)
     await db_session.commit()
 
-    # Confirm it appears in list
-    resp = await client.get("/studies")
+    # Confirm it appears in list (use cursor to page directly to this study)
+    resp = await client.get("/studies", params={"cursor": study.id - 1, "limit": 1})
     assert resp.status_code == 200
     ids = [s["id"] for s in resp.json()["data"]]
     assert study.id in ids
@@ -86,7 +86,7 @@ async def test_soft_delete_study(client: AsyncClient, db_session: AsyncSession):
     assert resp.json()["deleted"] is True
 
     # Confirm it is hidden from list
-    resp = await client.get("/studies")
+    resp = await client.get("/studies", params={"cursor": study.id - 1, "limit": 1})
     assert resp.status_code == 200
     ids = [s["id"] for s in resp.json()["data"]]
     assert study.id not in ids

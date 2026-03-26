@@ -1,6 +1,6 @@
 """Tests for Pydantic schemas."""
 
-from api import schemas
+import schemas
 
 class TestStudySchema:
     def test_basic_creation(self):
