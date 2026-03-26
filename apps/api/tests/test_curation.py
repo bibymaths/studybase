@@ -11,9 +11,9 @@ import pytest_asyncio
 from httpx import AsyncClient, ASGITransport
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from apps.api import models
-from apps.api.database import get_session
-from apps.api.main import app, require_admin_key
+from api import models
+from api.database import get_session
+from api.main import app, require_admin_key
 
 
 # ---------------------------------------------------------------------------

@@ -18,9 +18,9 @@ Exit codes:
 """
 from __future__ import annotations
 
-from apps.api import models
-from apps.api.manifest_schema import StudyManifest
-from apps.api.validate_dataset_qc import run_qc_pipeline
+from api import models
+from api.manifest_schema import StudyManifest
+from api.validate_dataset_qc import run_qc_pipeline
 
 import asyncio
 import json

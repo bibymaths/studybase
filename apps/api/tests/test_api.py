@@ -8,7 +8,7 @@ PostgreSQL instance.
 import pytest
 from httpx import AsyncClient
 
-from apps.api import models
+from api import models
 from sqlalchemy.ext.asyncio import AsyncSession
 
 
@@ -2061,7 +2061,7 @@ async def test_export_dataset_returns_zip(client: AsyncClient, db_session: Async
     assert ds_entry["matrix_file"] == "export_ds_matrix.csv"
     assert any(fr["filename"] == "export_ds_matrix.csv" for fr in manifest["file_resources"])
     # Verify the manifest satisfies the ingestion schema contract
-    import apps.api.manifest_schema as ms
+    import api.manifest_schema as ms
     ms.StudyManifest.model_validate(manifest)
 
     # Validate CSV content

@@ -22,7 +22,7 @@ Exit codes:
 """
 from __future__ import annotations
 
-from apps.api import models
+from api import models
 import argparse
 import asyncio
 import logging

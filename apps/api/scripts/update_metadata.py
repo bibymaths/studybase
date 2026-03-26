@@ -25,8 +25,8 @@ Exit codes:
 """
 from __future__ import annotations
 
-from apps.api import models
-from apps.api.manifest_schema import StudyManifest
+from api import models
+from api.manifest_schema import StudyManifest
 
 import argparse
 import asyncio

@@ -2,7 +2,7 @@
 import pytest
 from pydantic import ValidationError
 
-from apps.api.manifest_schema import (
+from api.manifest_schema import (
     DatasetManifest,
     FileResource,
     OntologyTerms,

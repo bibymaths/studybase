@@ -17,8 +17,8 @@ import os
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
-from apps.api.database import Base, get_session
-from apps.api.main import app
+from api.database import Base, get_session
+from api.main import app
 
 # StaticPool ensures all sessions share the same in-memory SQLite connection,
 # preventing "table not found" errors when tests create tables in one connection

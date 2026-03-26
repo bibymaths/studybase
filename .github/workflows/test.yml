@@ -27,11 +27,11 @@ jobs:
 
       - name: Lint with ruff
         run: ruff check .
-        working-directory: apps/api
+        working-directory: ${{ github.workspace }}
 
       - name: Run pytest
         run: pytest
-        working-directory: apps/api
+        working-directory: ${{ github.workspace }}
 
   shellcheck:
     name: Shell scripts – shellcheck
