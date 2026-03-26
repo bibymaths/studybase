@@ -1,0 +1,1081 @@
+'use client';
+
+import { useState, useMemo, useCallback, useRef, useEffect, Suspense } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useRouter, useSearchParams, usePathname } from 'next/navigation';
+import Link from 'next/link';
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ResponsiveContainer,
+  LineChart,
+  Line,
+  Legend,
+  Cell,
+} from 'recharts';
+
+// ---------------------------------------------------------------------------
+// Types (mirrors apps/api/schemas.py)
+// ---------------------------------------------------------------------------
+
+export interface StudySummary {
+  id: number;
+  name: string;
+  description?: string | null;
+  ontology?: Record<string, unknown> | null;
+  accessions?: Record<string, unknown> | null;
+  created_at?: string | null;
+}
+
+interface SearchResponse {
+  data: StudySummary[];
+  next_cursor: number | null;
+}
+
+interface TimepointTrajectory {
+  timepoint_id: number;
+  timepoint_label: string;
+  time_value?: string | null;
+  is_control: boolean;
+  mean_value?: number | null;
+  normalized_value?: number | null;
+  sample_values: (number | null)[];
+  sample_ids: number[];
+}
+
+interface DatasetTrajectory {
+  dataset_id: number;
+  dataset_name: string;
+  modality: string;
+  time_unit?: string | null;
+  feature_id: number;
+  feature_name: string;
+  feature_type: string;
+  trajectory: TimepointTrajectory[];
+}
+
+interface StudyTrajectory {
+  study_id: number;
+  study_name: string;
+  datasets: DatasetTrajectory[];
+}
+
+interface FeatureTrajectoryResponse {
+  feature_name: string;
+  total_datasets: number;
+  results: StudyTrajectory[];
+}
+
+interface OntologyFilter {
+  key: string;
+  value: string;
+  label: string;
+}
+
+// ---------------------------------------------------------------------------
+// Constants
+// ---------------------------------------------------------------------------
+
+const LINE_COLORS = [
+  '#2563EB', '#DC2626', '#16A34A', '#D97706', '#7C3AED',
+  '#0891B2', '#DB2777', '#65A30D', '#EA580C', '#0F766E',
+];
+
+const CHART_TOOLTIP_STYLE = {
+  fontSize: 12,
+  borderRadius: 8,
+  border: '1px solid #e5e7eb',
+  boxShadow: '0 2px 8px rgba(0,0,0,0.08)',
+};
+
+const INITIAL_VISIBLE = 8;
+const DEBOUNCE_MS = 400;
+const MIN_QUERY_CHARS = 2;
+
+// ---------------------------------------------------------------------------
+// Telemetry
+// ---------------------------------------------------------------------------
+
+/**
+ * Emits a lightweight custom DOM event so any analytics layer can listen
+ * without coupling this component to a specific analytics vendor.
+ */
+function emitTelemetry(
+  event: 'search' | 'result_click' | 'zero_results' | 'filter_applied',
+  payload: Record<string, unknown>,
+) {
+  try {
+    window.dispatchEvent(new CustomEvent(`bioinfo:${event}`, { detail: payload }));
+  } catch (err) {
+    if (process.env.NODE_ENV === 'development') {
+      console.warn('Telemetry dispatch failed:', err);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+function countByKey(studies: StudySummary[], key: string): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const s of studies) {
+    const val = s.ontology?.[key];
+    if (val != null) {
+      const k = String(val);
+      counts[k] = (counts[k] ?? 0) + 1;
+    }
+  }
+  return counts;
+}
+
+function topEntries(counts: Record<string, number>, n = 8): { name: string; count: number }[] {
+  return Object.entries(counts)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, n)
+    .map(([name, count]) => ({ name, count }));
+}
+
+/** Pick the ontology facet with the most distinct values for the 2nd chart. */
+function bestOntologyFacet(studies: StudySummary[]): { key: string; label: string } {
+  const candidates: Array<{ key: string; label: string }> = [
+    { key: 'tissue', label: 'Tissue' },
+    { key: 'disease', label: 'Disease' },
+    { key: 'organism_name', label: 'Organism' },
+    { key: 'condition', label: 'Condition' },
+  ];
+  let best = candidates[0];
+  let bestCount = 0;
+  for (const c of candidates) {
+    const cnt = Object.keys(countByKey(studies, c.key)).length;
+    if (cnt > bestCount) {
+      bestCount = cnt;
+      best = c;
+    }
+  }
+  return best;
+}
+
+// ---------------------------------------------------------------------------
+// Spinner (fixed sizes to avoid dynamic Tailwind class purging)
+// ---------------------------------------------------------------------------
+
+function Spinner({ small = false }: { small?: boolean }) {
+  return (
+    <svg
+      aria-hidden="true"
+      style={{ width: small ? '1rem' : '1.25rem', height: small ? '1rem' : '1.25rem' }}
+      className="animate-spin text-emerald-500"
+      xmlns="http://www.w3.org/2000/svg"
+      fill="none"
+      viewBox="0 0 24 24"
+    >
+      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z" />
+    </svg>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// AccessibleFilterPills — keyboard-accessible alternative to chart bar clicks
+// ---------------------------------------------------------------------------
+
+function AccessibleFilterPills({
+  facetKey,
+  facetLabel,
+  entries,
+  activeFilter,
+  onToggle,
+}: {
+  facetKey: string;
+  facetLabel: string;
+  entries: { name: string; count: number }[];
+  activeFilter: OntologyFilter | null;
+  onToggle: (f: OntologyFilter) => void;
+}) {
+  return (
+    <ul
+      className="flex flex-wrap gap-1.5 mt-2"
+      aria-label={`Filter by ${facetLabel.toLowerCase()}`}
+    >
+      {entries.map((e) => {
+        const isActive = activeFilter?.key === facetKey && activeFilter.value === e.name;
+        return (
+          <li key={e.name}>
+            <button
+              type="button"
+              aria-pressed={isActive}
+              onClick={() => onToggle({ key: facetKey, value: e.name, label: facetLabel })}
+              className={`px-2.5 py-0.5 text-xs rounded-full border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                isActive
+                  ? 'bg-emerald-600 text-white border-emerald-600'
+                  : 'bg-white text-gray-600 border-gray-300 hover:border-emerald-400 hover:text-emerald-700'
+              }`}
+            >
+              {e.name} <span className="opacity-70">({e.count})</span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// OntologyTag — plain display or clickable toggle
+// ---------------------------------------------------------------------------
+
+function OntologyTag({
+  label,
+  value,
+  active,
+  onClick,
+}: {
+  label: string;
+  value: unknown;
+  active?: boolean;
+  onClick?: () => void;
+}) {
+  if (value == null) return null;
+  const base =
+    'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs border transition-colors';
+  const activeStyle = 'bg-emerald-600 text-white border-emerald-600';
+  const idleStyle =
+    'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100';
+
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        aria-pressed={active}
+        onClick={onClick}
+        className={`${base} ${active ? activeStyle : idleStyle} cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400`}
+      >
+        <span className="font-medium">{label}:</span> {String(value)}
+      </button>
+    );
+  }
+  return (
+    <span className={`${base} ${idleStyle}`}>
+      <span className="font-medium">{label}:</span> {String(value)}
+    </span>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// StudyResultCard
+// ---------------------------------------------------------------------------
+
+function StudyResultCard({
+  study,
+  activeFilter,
+  onTagClick,
+  onResultClick,
+}: {
+  study: StudySummary;
+  activeFilter: OntologyFilter | null;
+  onTagClick: (filter: OntologyFilter) => void;
+  onResultClick: (studyId: number) => void;
+}) {
+  const ont = study.ontology ?? {};
+  const tagDefs: Array<{ key: string; label: string }> = [
+    { key: 'organism_name', label: 'Organism' },
+    { key: 'modality', label: 'Modality' },
+    { key: 'tissue', label: 'Tissue' },
+    { key: 'disease', label: 'Disease' },
+  ].filter(({ key }) => ont[key] != null);
+
+  return (
+    <article className="p-3 bg-white rounded-lg border border-gray-200 shadow-sm hover:shadow-md hover:border-emerald-300 transition-all">
+      <Link
+        href={`/studies/${study.id}`}
+        className="block focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:rounded"
+        aria-label={`Open study: ${study.name}`}
+        onClick={() => onResultClick(study.id)}
+      >
+        <p className="font-medium text-gray-900 text-sm leading-tight">{study.name}</p>
+        {study.description && (
+          <p className="text-xs text-gray-500 mt-1 line-clamp-2">{study.description}</p>
+        )}
+      </Link>
+      {tagDefs.length > 0 && (
+        <ul className="flex flex-wrap gap-1 mt-2" aria-label="Ontology tags">
+          {tagDefs.map(({ key, label }) => (
+            <li key={key}>
+              <OntologyTag
+                label={label}
+                value={ont[key]}
+                active={
+                  activeFilter?.key === key && activeFilter?.value === String(ont[key])
+                }
+                onClick={() =>
+                  onTagClick({ key, value: String(ont[key]), label })
+                }
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+    </article>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Primitive card components
+// ---------------------------------------------------------------------------
+
+function InfoCard({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div className="bg-white rounded-lg border border-gray-200 p-4 shadow-sm">
+      <h3 className="text-sm font-semibold text-gray-700 mb-3">{title}</h3>
+      {children}
+    </div>
+  );
+}
+
+function KVRow({ label, value }: { label: string; value: React.ReactNode }) {
+  return (
+    <div className="flex justify-between items-center py-1 border-b border-gray-100 last:border-0">
+      <span className="text-xs text-gray-500">{label}</span>
+      <span className="text-xs font-medium text-gray-800">{value}</span>
+    </div>
+  );
+}
+
+function ChartCard({
+  title,
+  subtitle,
+  ariaLabel,
+  children,
+}: {
+  title: string;
+  subtitle?: string;
+  ariaLabel?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section
+      className="bg-white rounded-lg border border-gray-200 p-4 shadow-sm"
+      aria-label={ariaLabel ?? title}
+    >
+      <div className="mb-3">
+        <h3 className="text-sm font-semibold text-gray-700">{title}</h3>
+        {subtitle && <p className="text-xs text-gray-400 mt-0.5">{subtitle}</p>}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Inner component — uses useSearchParams, must live inside a Suspense boundary
+// ---------------------------------------------------------------------------
+
+function StudiesSearchPanelInner() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+
+  // ── Sync query with URL ───────────────────────────────────────────────────
+  const urlQuery = searchParams.get('q') ?? '';
+  const [inputValue, setInputValue] = useState(urlQuery);
+  const [committedQuery, setCommittedQuery] = useState(urlQuery);
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Track URL changes we pushed ourselves so the sync effect ignores them.
+  const ownUrlChangeRef = useRef(false);
+
+  // Sync input + committed state when URL changes externally (back/forward navigation).
+  useEffect(() => {
+    if (ownUrlChangeRef.current) {
+      ownUrlChangeRef.current = false;
+      return;
+    }
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    setInputValue(urlQuery);
+    setCommittedQuery(urlQuery);
+  }, [urlQuery]);
+
+  // Clear any pending debounce timer when the component unmounts.
+  useEffect(() => {
+    return () => {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+    };
+  }, []);
+
+  const handleInputChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const val = e.target.value;
+      setInputValue(val);
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+      debounceRef.current = setTimeout(() => {
+        const trimmed = val.trim();
+        setCommittedQuery(trimmed);
+        const params = new URLSearchParams(searchParams.toString());
+        if (trimmed) {
+          params.set('q', trimmed);
+        } else {
+          params.delete('q');
+        }
+        ownUrlChangeRef.current = true;
+        router.replace(`${pathname}?${params.toString()}`, { scroll: false });
+      }, DEBOUNCE_MS);
+    },
+    [router, pathname, searchParams],
+  );
+
+  const handleClear = useCallback(() => {
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    setInputValue('');
+    setCommittedQuery('');
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete('q');
+    ownUrlChangeRef.current = true;
+    router.replace(`${pathname}?${params.toString()}`, { scroll: false });
+  }, [router, pathname, searchParams]);
+
+  const hasQuery = committedQuery.length >= MIN_QUERY_CHARS;
+
+  // ── Cross-filter state ───────────────────────────────────────────────────
+  const [activeFilter, setActiveFilter] = useState<OntologyFilter | null>(null);
+  const toggleFilter = useCallback(
+    (f: OntologyFilter) => {
+      setActiveFilter((prev) =>
+        prev?.key === f.key && prev?.value === f.value ? null : f,
+      );
+      emitTelemetry('filter_applied', { key: f.key, value: f.value, query: committedQuery });
+    },
+    [committedQuery],
+  );
+  const clearFilter = useCallback(() => setActiveFilter(null), []);
+
+  // ── Pagination state ─────────────────────────────────────────────────────
+  const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE);
+
+  // Reset pagination + filter when query changes (via useEffect, not during render)
+  useEffect(() => {
+    setVisibleCount(INITIAL_VISIBLE);
+    setActiveFilter(null);
+  }, [committedQuery]);
+
+  // ── Telemetry timing ref ──────────────────────────────────────────────────
+  const searchStartRef = useRef<number>(0);
+
+  // ── Search query (with request cancellation via signal) ───────────────────
+  const {
+    data: searchData,
+    isFetching: searchFetching,
+    isError: searchError,
+    isSuccess: searchSuccess,
+  } = useQuery<SearchResponse>({
+    queryKey: ['studies-search', committedQuery],
+    queryFn: async ({ signal }) => {
+      searchStartRef.current = performance.now();
+      const params = new URLSearchParams({ q: committedQuery, limit: '50' });
+      const res = await fetch(`/api/search?${params.toString()}`, { signal });
+      if (!res.ok) throw new Error(`Search failed: ${res.status}`);
+      const data: SearchResponse = await res.json();
+      const latencyMs = Math.round(performance.now() - searchStartRef.current);
+      emitTelemetry('search', {
+        query: committedQuery,
+        resultCount: data.data.length,
+        hasNextPage: data.next_cursor != null,
+        latencyMs,
+      });
+      if (data.data.length === 0) {
+        emitTelemetry('zero_results', { query: committedQuery, latencyMs });
+      }
+      return data;
+    },
+    enabled: hasQuery,
+    staleTime: 30_000,
+    keepPreviousData: true,
+  });
+
+  const allStudies = searchData?.data ?? [];
+
+  // ── Trajectory query (with request cancellation) ──────────────────────────
+  const {
+    data: trajectoryData,
+    isFetching: trajectoryFetching,
+    isError: trajectoryIsError,
+    error: trajectoryError,
+  } =
+    useQuery<FeatureTrajectoryResponse | null, Error>({
+      queryKey: ['studies-feature-trajectory', committedQuery],
+      queryFn: async ({ signal }) => {
+        const params = new URLSearchParams({ feature_name: committedQuery });
+        const res = await fetch(`/api/features/trajectory?${params.toString()}`, { signal });
+        if (res.status === 400) {
+          // 400 typically means multiple measurement types exist and one must be specified.
+          // Surface this rather than silently falling back to the ontology chart.
+          let errorDetail: string | undefined;
+          try {
+            const body = await res.json() as { detail?: string; message?: string };
+            errorDetail = body.detail ?? body.message;
+          } catch {
+            // ignore JSON parse errors
+          }
+          throw new Error(errorDetail ?? 'Unable to load feature trajectory (bad request).');
+        }
+        if (!res.ok) return null;
+        return res.json();
+      },
+      enabled: hasQuery,
+      staleTime: 60_000,
+      retry: false,
+    });
+
+  // ── Filtered + paginated studies ──────────────────────────────────────────
+  const filteredStudies = useMemo(() => {
+    if (!activeFilter) return allStudies;
+    return allStudies.filter(
+      (s) => String(s.ontology?.[activeFilter.key] ?? '') === activeFilter.value,
+    );
+  }, [allStudies, activeFilter]);
+
+  const visibleStudies = filteredStudies.slice(0, visibleCount);
+  const hasMore = visibleCount < filteredStudies.length;
+
+  // ── Derived chart data ────────────────────────────────────────────────────
+  const modalityCounts = useMemo(
+    () => topEntries(countByKey(allStudies, 'modality')),
+    [allStudies],
+  );
+
+  const secondFacet = useMemo(
+    () =>
+      allStudies.length > 0
+        ? bestOntologyFacet(allStudies)
+        : { key: 'tissue', label: 'Tissue' },
+    [allStudies],
+  );
+
+  const secondChartEntries = useMemo(
+    () => topEntries(countByKey(allStudies, secondFacet.key)),
+    [allStudies, secondFacet.key],
+  );
+
+  const trajectoryChartSeries = useMemo(() => {
+    if (!trajectoryData || trajectoryData.results.length === 0) return null;
+    const lines: { key: string; color: string }[] = [];
+    const pointMap: Record<string, Record<string, number | null>> = {};
+    // Track average insertion index per timepoint label to produce a stable sort order
+    // even when datasets have different or overlapping timepoint label sets.
+    const labelIndexSum: Record<string, number> = {};
+    const labelIndexCount: Record<string, number> = {};
+
+    for (const study of trajectoryData.results) {
+      for (const dataset of study.datasets) {
+        const seriesKey = `${study.study_name} / ${dataset.dataset_name}`;
+        if (!lines.find((l) => l.key === seriesKey)) {
+          lines.push({ key: seriesKey, color: LINE_COLORS[lines.length % LINE_COLORS.length] });
+        }
+        dataset.trajectory.forEach((tp, i) => {
+          if (!pointMap[tp.timepoint_label]) pointMap[tp.timepoint_label] = {};
+          pointMap[tp.timepoint_label][seriesKey] = tp.normalized_value ?? tp.mean_value ?? null;
+          labelIndexSum[tp.timepoint_label] = (labelIndexSum[tp.timepoint_label] ?? 0) + i;
+          labelIndexCount[tp.timepoint_label] = (labelIndexCount[tp.timepoint_label] ?? 0) + 1;
+        });
+      }
+    }
+
+    const points = Object.entries(pointMap)
+      .map(([label, vals]) => ({ label, ...vals }))
+      .sort((a, b) => {
+        const avgA = (labelIndexSum[a.label] ?? 0) / (labelIndexCount[a.label] ?? 1);
+        const avgB = (labelIndexSum[b.label] ?? 0) / (labelIndexCount[b.label] ?? 1);
+        return avgA - avgB;
+      });
+    return { lines, points };
+  }, [trajectoryData]);
+
+  const measurementSummary = useMemo(
+    () => ({
+      organisms: countByKey(allStudies, 'organism_name'),
+      modalities: countByKey(allStudies, 'modality'),
+    }),
+    [allStudies],
+  );
+
+  const matrixSummary = useMemo(() => {
+    const withAccessions = allStudies.filter(
+      (s) => s.accessions && Object.keys(s.accessions).length > 0,
+    );
+    const accTypes = [
+      ...new Set(withAccessions.flatMap((s) => Object.keys(s.accessions ?? {}))),
+    ];
+    return {
+      totalStudies: allStudies.length,
+      withAccessions: withAccessions.length,
+      accessionSources: accTypes.join(', ') || '—',
+    };
+  }, [allStudies]);
+
+  // ── Render ─────────────────────────────────────────────────────────────────
+  return (
+    <div className="space-y-5">
+      {/* ── Search bar ──────────────────────────────────────────────────────── */}
+      <div role="search" aria-label="Search studies and features">
+        <div className="relative">
+          <span
+            aria-hidden="true"
+            className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none"
+          >
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              className="h-4 w-4"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              strokeWidth={2}
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M21 21l-4.35-4.35M17 11A6 6 0 1 1 5 11a6 6 0 0 1 12 0z"
+              />
+            </svg>
+          </span>
+          <input
+            id="studies-search-input"
+            type="search"
+            value={inputValue}
+            onChange={handleInputChange}
+            placeholder="Search studies, genes, features…"
+            autoComplete="off"
+            spellCheck={false}
+            aria-label="Search studies, genes, features"
+            aria-describedby="search-hint"
+            aria-busy={searchFetching}
+            className="w-full pl-9 pr-10 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400 focus:border-transparent bg-white shadow-sm"
+          />
+          {inputValue && !searchFetching && (
+            <button
+              type="button"
+              aria-label="Clear search"
+              onClick={handleClear}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 rounded"
+            >
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                className="h-4 w-4"
+                viewBox="0 0 20 20"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <path
+                  fillRule="evenodd"
+                  d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z"
+                  clipRule="evenodd"
+                />
+              </svg>
+            </button>
+          )}
+          {searchFetching && (
+            <span className="absolute right-3 top-1/2 -translate-y-1/2">
+              <Spinner small />
+            </span>
+          )}
+        </div>
+        <p
+          id="search-hint"
+          className="mt-1 text-xs text-gray-400"
+          aria-live="polite"
+        >
+          {inputValue.trim().length === 1
+            ? 'Enter at least 2 characters to search.'
+            : ''}
+        </p>
+      </div>
+
+      {/* ── Results live region ──────────────────────────────────────────────── */}
+      <div aria-live="polite" aria-atomic="false">
+        {hasQuery && (
+          <>
+            {/* Error */}
+            {searchError && (
+              <div
+                role="alert"
+                className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700"
+              >
+                Search failed. Please check your connection and try again.
+              </div>
+            )}
+
+            {/* Empty */}
+            {searchSuccess && !searchFetching && allStudies.length === 0 && (
+              <div
+                role="status"
+                className="rounded-lg border border-gray-200 bg-gray-50 p-6 text-center text-sm text-gray-500"
+              >
+                No studies found for &ldquo;{committedQuery}&rdquo;.
+              </div>
+            )}
+
+            {/* Results */}
+            {allStudies.length > 0 && (
+              <div className="space-y-5">
+
+                {/* Active cross-filter badge */}
+                {activeFilter && (
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-xs text-gray-500">Filtering by:</span>
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-600 text-white text-xs font-medium">
+                      {activeFilter.label}: {activeFilter.value}
+                      <button
+                        type="button"
+                        aria-label={`Remove filter: ${activeFilter.label} ${activeFilter.value}`}
+                        onClick={clearFilter}
+                        className="ml-0.5 hover:opacity-70 focus:outline-none"
+                      >
+                        ×
+                      </button>
+                    </span>
+                    <span className="text-xs text-gray-400">
+                      ({filteredStudies.length} of {allStudies.length} studies)
+                    </span>
+                  </div>
+                )}
+
+                {/* ── Matched Studies ──────────────────────────────────────── */}
+                <section aria-labelledby="search-results-heading">
+                  <h2
+                    id="search-results-heading"
+                    className="text-sm font-semibold text-gray-700 mb-2"
+                  >
+                    Matched Studies{' '}
+                    <span className="font-normal text-gray-400">
+                      ({filteredStudies.length}
+                      {!activeFilter && searchData?.next_cursor != null ? '+' : ''})
+                    </span>
+                  </h2>
+
+                  {filteredStudies.length === 0 ? (
+                    <p className="text-xs text-gray-400 py-4 text-center border border-dashed border-gray-200 rounded-lg">
+                      No studies match this filter. Click the badge above to clear it.
+                    </p>
+                  ) : (
+                    <>
+                      <ul className="space-y-2" aria-label="Search results">
+                        {visibleStudies.map((s) => (
+                          <li key={s.id}>
+                            <StudyResultCard
+                              study={s}
+                              activeFilter={activeFilter}
+                              onTagClick={toggleFilter}
+                              onResultClick={(id) =>
+                                emitTelemetry('result_click', {
+                                  studyId: id,
+                                  query: committedQuery,
+                                  rank: allStudies.findIndex((x) => x.id === id),
+                                })
+                              }
+                            />
+                          </li>
+                        ))}
+                      </ul>
+                      {hasMore && (
+                        <button
+                          type="button"
+                          onClick={() => setVisibleCount((n) => n + INITIAL_VISIBLE)}
+                          className="mt-3 w-full py-2 text-xs text-emerald-600 border border-emerald-200 rounded-lg hover:bg-emerald-50 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                        >
+                          Show more ({filteredStudies.length - visibleCount} remaining)
+                        </button>
+                      )}
+                    </>
+                  )}
+                </section>
+
+                {/* ── Measurement + Matrix info ────────────────────────────── */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <InfoCard title="Measurement Info">
+                    {Object.keys(measurementSummary.modalities).length > 0 ? (
+                      Object.entries(measurementSummary.modalities).map(([mod, n]) => (
+                        <KVRow
+                          key={mod}
+                          label={mod}
+                          value={`${n} stud${n === 1 ? 'y' : 'ies'}`}
+                        />
+                      ))
+                    ) : (
+                      <p className="text-xs text-gray-400">No modality info available.</p>
+                    )}
+                    {Object.keys(measurementSummary.organisms).length > 0 && (
+                      <div className="mt-3 pt-2 border-t border-gray-100">
+                        <p className="text-xs font-medium text-gray-500 mb-1">Organisms</p>
+                        {Object.entries(measurementSummary.organisms).map(([org, n]) => (
+                          <KVRow key={org} label={org} value={n} />
+                        ))}
+                      </div>
+                    )}
+                  </InfoCard>
+
+                  <InfoCard title="Matrix Info">
+                    <KVRow label="Studies matched" value={matrixSummary.totalStudies} />
+                    <KVRow label="With public accessions" value={matrixSummary.withAccessions} />
+                    {matrixSummary.accessionSources !== '—' && (
+                      <KVRow label="Repositories" value={matrixSummary.accessionSources} />
+                    )}
+                    {(trajectoryData?.total_datasets ?? 0) > 0 && (
+                      <KVRow
+                        label={`Datasets with "${trajectoryData?.feature_name}"`}
+                        value={trajectoryData?.total_datasets}
+                      />
+                    )}
+                  </InfoCard>
+                </div>
+
+                {/* ── Visualizations ──────────────────────────────────────── */}
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+
+                  {/* Chart 1: Modality distribution */}
+                  <ChartCard
+                    title="Modality Distribution"
+                    subtitle="Click a bar or pill to filter the study list"
+                    ariaLabel="Modality distribution: bar chart showing study count per modality, with keyboard-accessible filter pills below"
+                  >
+                    {modalityCounts.length > 0 ? (
+                      <>
+                        <ResponsiveContainer width="100%" height={180}>
+                          <BarChart
+                            data={modalityCounts}
+                            margin={{ top: 4, right: 8, left: -20, bottom: 4 }}
+                          >
+                            <CartesianGrid
+                              strokeDasharray="3 3"
+                              stroke="#e5e7eb"
+                              vertical={false}
+                            />
+                            <XAxis
+                              dataKey="name"
+                              tick={{ fontSize: 11, fill: '#374151' }}
+                              axisLine={false}
+                              tickLine={false}
+                            />
+                            <YAxis
+                              allowDecimals={false}
+                              tick={{ fontSize: 11, fill: '#374151' }}
+                              axisLine={false}
+                              tickLine={false}
+                            />
+                            <Tooltip
+                              contentStyle={CHART_TOOLTIP_STYLE}
+                              cursor={{ fill: '#f0fdf4' }}
+                            />
+                            <Bar
+                              dataKey="count"
+                              radius={[4, 4, 0, 0]}
+                              maxBarSize={48}
+                              style={{ cursor: 'pointer' }}
+                              onClick={(d: { name: string }) =>
+                                toggleFilter({ key: 'modality', value: d.name, label: 'Modality' })
+                              }
+                            >
+                              {modalityCounts.map((entry) => (
+                                <Cell
+                                  key={entry.name}
+                                  fill={
+                                    activeFilter?.key === 'modality' &&
+                                    activeFilter.value === entry.name
+                                      ? '#059669'
+                                      : '#10b981'
+                                  }
+                                />
+                              ))}
+                            </Bar>
+                          </BarChart>
+                        </ResponsiveContainer>
+                        <AccessibleFilterPills
+                          facetKey="modality"
+                          facetLabel="Modality"
+                          entries={modalityCounts}
+                          activeFilter={activeFilter}
+                          onToggle={toggleFilter}
+                        />
+                      </>
+                    ) : (
+                      <p className="text-xs text-gray-400 py-8 text-center">
+                        No modality data in these results.
+                      </p>
+                    )}
+                  </ChartCard>
+
+                  {/* Chart 2: Trajectory line chart (feature found) or ontology bar chart */}
+                  {trajectoryChartSeries != null ? (
+                    <ChartCard
+                      title={`Expression Trajectory: ${trajectoryData?.feature_name ?? 'Feature'}`}
+                      subtitle="Control-normalized expression across datasets"
+                      ariaLabel={`Line chart: control-normalized expression for ${trajectoryData?.feature_name ?? 'searched feature'} across studies and datasets`}
+                    >
+                      <ResponsiveContainer width="100%" height={200}>
+                        <LineChart
+                          data={trajectoryChartSeries.points}
+                          margin={{ top: 4, right: 8, left: -20, bottom: 4 }}
+                        >
+                          <CartesianGrid
+                            strokeDasharray="3 3"
+                            stroke="#e5e7eb"
+                            vertical={false}
+                          />
+                          <XAxis
+                            dataKey="label"
+                            tick={{ fontSize: 10, fill: '#374151' }}
+                            axisLine={false}
+                            tickLine={false}
+                          />
+                          <YAxis
+                            tick={{ fontSize: 11, fill: '#374151' }}
+                            axisLine={false}
+                            tickLine={false}
+                          />
+                          <Tooltip contentStyle={CHART_TOOLTIP_STYLE} />
+                          <Legend iconSize={8} wrapperStyle={{ fontSize: 10 }} />
+                          {trajectoryChartSeries.lines.map((line) => (
+                            <Line
+                              key={line.key}
+                              type="monotone"
+                              dataKey={line.key}
+                              stroke={line.color}
+                              dot={{ r: 3 }}
+                              activeDot={{ r: 5 }}
+                              connectNulls
+                              strokeWidth={2}
+                            />
+                          ))}
+                        </LineChart>
+                      </ResponsiveContainer>
+                    </ChartCard>
+                  ) : (
+                    <ChartCard
+                      title={`${secondFacet.label} Distribution`}
+                      subtitle={`Studies by ${secondFacet.label.toLowerCase()} — click a bar or pill to filter`}
+                      ariaLabel={`${secondFacet.label} distribution: bar chart with keyboard-accessible filter pills`}
+                    >
+                      {/* Loading spinner */}
+                      {trajectoryFetching && (
+                        <div className="flex items-center justify-center py-8">
+                          <Spinner />
+                        </div>
+                      )}
+
+                      {/* 400-error hint (e.g., multiple measurement types — user action needed) */}
+                      {!trajectoryFetching && trajectoryIsError && (
+                        <p
+                          role="note"
+                          className="text-xs text-amber-600 bg-amber-50 border border-amber-200 rounded-md px-3 py-2 mb-3"
+                        >
+                          {trajectoryError?.message ?? 'Could not load feature trajectory.'}
+                        </p>
+                      )}
+
+                      {/* Ontology distribution chart (shown when trajectory is unavailable/errored) */}
+                      {!trajectoryFetching && (secondChartEntries.length > 0 ? (
+                        <>
+                          <ResponsiveContainer width="100%" height={180}>
+                            <BarChart
+                              data={secondChartEntries}
+                              margin={{ top: 4, right: 8, left: -20, bottom: 4 }}
+                            >
+                              <CartesianGrid
+                                strokeDasharray="3 3"
+                                stroke="#e5e7eb"
+                                vertical={false}
+                              />
+                              <XAxis
+                                dataKey="name"
+                                tick={{ fontSize: 10, fill: '#374151' }}
+                                axisLine={false}
+                                tickLine={false}
+                              />
+                              <YAxis
+                                allowDecimals={false}
+                                tick={{ fontSize: 11, fill: '#374151' }}
+                                axisLine={false}
+                                tickLine={false}
+                              />
+                              <Tooltip
+                                contentStyle={CHART_TOOLTIP_STYLE}
+                                cursor={{ fill: '#eef2ff' }}
+                              />
+                              <Bar
+                                dataKey="count"
+                                radius={[4, 4, 0, 0]}
+                                maxBarSize={48}
+                                style={{ cursor: 'pointer' }}
+                                onClick={(d: { name: string }) =>
+                                  toggleFilter({
+                                    key: secondFacet.key,
+                                    value: d.name,
+                                    label: secondFacet.label,
+                                  })
+                                }
+                              >
+                                {secondChartEntries.map((entry) => (
+                                  <Cell
+                                    key={entry.name}
+                                    fill={
+                                      activeFilter?.key === secondFacet.key &&
+                                      activeFilter.value === entry.name
+                                        ? '#4f46e5'
+                                        : '#6366f1'
+                                    }
+                                  />
+                                ))}
+                              </Bar>
+                            </BarChart>
+                          </ResponsiveContainer>
+                          <AccessibleFilterPills
+                            facetKey={secondFacet.key}
+                            facetLabel={secondFacet.label}
+                            entries={secondChartEntries}
+                            activeFilter={activeFilter}
+                            onToggle={toggleFilter}
+                          />
+                        </>
+                      ) : (
+                        !trajectoryIsError && (
+                          <p className="text-xs text-gray-400 py-8 text-center">
+                            No {secondFacet.label.toLowerCase()} data in these results.
+                          </p>
+                        )
+                      ))}
+                    </ChartCard>
+                  )}
+                </div>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Public export — wraps inner component in Suspense (required for useSearchParams)
+// ---------------------------------------------------------------------------
+
+export default function StudiesSearchPanel() {
+  return (
+    <Suspense
+      fallback={
+        <div className="relative">
+          <input
+            type="search"
+            disabled
+            placeholder="Search studies, genes, features…"
+            aria-label="Search studies, genes, features"
+            className="w-full pl-9 py-2.5 border border-gray-300 rounded-lg text-sm bg-white shadow-sm opacity-60"
+          />
+        </div>
+      }
+    >
+      <StudiesSearchPanelInner />
+    </Suspense>
+  );
+}

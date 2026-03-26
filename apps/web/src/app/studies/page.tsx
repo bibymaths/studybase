@@ -1,4 +1,5 @@
 import StudiesTable from './StudiesTable';
+import StudiesSearchPanel from './StudiesSearchPanel';
 
 interface StudyRow {
   id: number;
@@ -24,7 +25,11 @@ export default async function StudiesPage() {
   return (
     <div className="p-6 space-y-6">
       <h1 className="text-2xl font-semibold text-gray-800">Studies</h1>
-      <StudiesTable studies={studies} />
+      <StudiesSearchPanel />
+      <div>
+        <h2 className="text-base font-semibold text-gray-700 mb-3">All Studies</h2>
+        <StudiesTable studies={studies} />
+      </div>
     </div>
   );
 }
