@@ -165,6 +165,9 @@ def test_pack_tables_are_known_without_loading_models_first():
     """describe() works in a fresh process, before anything imported models.py."""
     proc = subprocess.run(
         [sys.executable, "-c", "import packkit; print(packkit.select('rnaseq')[0].tables())"],
-        cwd=API_DIR, capture_output=True, text=True, timeout=60,
+        cwd=API_DIR,
+        capture_output=True,
+        text=True,
+        timeout=60,
     )
     assert "gene_features" in proc.stdout, proc.stderr

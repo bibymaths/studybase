@@ -160,8 +160,6 @@ class Pack:
         }
 
 
-
-
 def _resolve(ref: str):
     module, _, attr = ref.partition(":")
     obj = importlib.import_module(module)
