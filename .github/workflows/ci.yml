@@ -170,8 +170,10 @@ jobs:
           python scripts/init_project.py --name "Acme Omics" --slug acme-omics \
             --author "Ada Lovelace" --email ada@acme.example --repository acme/acme-omics
       - name: Nothing of the template's names is left
+        # Links to the sibling template (docs/conventions.md) are expected.
         run: |
-          ! git grep -n -E "Studybase|studybase|Abhinav|bibymaths" -- . ':!release_notes'
+          ! git grep -n -E "Studybase|studybase|Abhinav|bibymaths" -- . \
+            | grep -v "bibymaths/platform-template"
       - name: The generated project's API tests pass
         working-directory: apps/api
         run: uv sync --frozen --extra dev --python 3.12 && uv run pytest -q
