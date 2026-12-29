@@ -11,12 +11,12 @@ docs_dir = "docs"
 site_dir = "site"
 nav = [
   { "Home" = "index.md" },
+  { "Start a new project" = "new-project.md" },
   { "Platform Architecture" = "architecture.md" },
   { "API Reference" = "api-reference.md" },
   { "Data Ingestion Guide" = "data-ingestion.md" },
   { "Deployment" = "deployment.md" },
   { "Packs" = "packs.md" },
-  { "Database Paper" = "paper.md" },
 ]
 
 [project.theme]

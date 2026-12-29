@@ -5,9 +5,7 @@ const API_INTERNAL_URL =
 
 /**
  * GET /api/files/[id]
- * Proxies job result file downloads from the browser to the backend API.
- * JobStatus builds a download link using ${apiBaseUrl}/files/${job.result_file_id}.
- * With apiBaseUrl="/api", that becomes /api/files/:id which is handled here.
+ * Proxies a dataset file download (GET /files/{id} on the API) for the browser.
  */
 export async function GET(
   _req: NextRequest,

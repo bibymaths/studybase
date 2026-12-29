@@ -25,7 +25,8 @@ Docker Compose are optional.
    `--dry-run` shows what would change. See `python scripts/init_project.py --help`.
 3. Fill in the bracketed fields of `TERMS_OF_USE.md`, and your links in
    `apps/web/src/project.config.ts`.
-4. Run it: see [docs/deployment.md](docs/deployment.md) (with or without Docker)
+4. Run it: [docs/new-project.md](docs/new-project.md) walks from here to a first
+   ingested, curated and exported study. See also [docs/deployment.md](docs/deployment.md) (with or without Docker)
    and [docs/packs.md](docs/packs.md) (switching packs on, writing your own).
 
 Licence: MIT ([LICENSE](LICENSE)); see also the [scientific disclaimer](DISCLAIMER.md).
