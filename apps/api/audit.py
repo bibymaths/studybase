@@ -4,8 +4,8 @@ Application-level audit log.
 Every write made through the HTTP API records one ``audit_logs`` row per
 changed record, with the acting user, on every database backend.
 
-On PostgreSQL databases created from ``packages/db/schema.sql`` a trigger
-also writes audit rows.  To avoid recording the same change twice, the API
+On PostgreSQL a trigger (created by the baseline migration) also writes
+audit rows.  To avoid recording the same change twice, the API
 sets the transaction-local setting ``app.audit_by_app = 'on'`` and the
 trigger skips rows while it is set.  Writes made outside the API (ingest
 scripts, psql) are still recorded by the trigger.

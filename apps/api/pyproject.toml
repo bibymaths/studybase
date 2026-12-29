@@ -15,6 +15,8 @@ dependencies = [
     "pydantic-settings>=2.2",
     # Used by validate_dataset_qc.py and scripts/ingest_study.py.
     "pandas>=2.2",
+    # Schema migrations (one source for the schema: models + alembic/versions).
+    "alembic>=1.13",
 ]
 
 [project.optional-dependencies]

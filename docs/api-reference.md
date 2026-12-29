@@ -51,7 +51,7 @@ These Pydantic models define the *external* API contract (request bodies and res
 
 ### `apps/api/models.py` — SQLAlchemy ORM Models
 
-These classes mirror the relational schema in `packages/db/schema.sql`.
+These classes are the schema; the Alembic migrations build it and `packages/db/schema.sql` is generated from them.
 
 ::: models.AuditLog
 

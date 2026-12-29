@@ -7,6 +7,7 @@ expose the relational data stored in PostgreSQL.
 """
 from __future__ import annotations
 
+import asyncio
 import csv
 import io
 import json
@@ -27,15 +28,28 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from collections import deque
+from contextlib import asynccontextmanager
 
 import audit
+import db_migrate
 import manifest_schema
 import models
 import schemas
 import search_fts
 from database import get_session
 
-app = FastAPI(title="Bioinformatics Platform API", version="0.1.0")
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Bring the database schema up to date before serving requests."""
+    from config import get_settings
+
+    settings = get_settings()
+    if settings.auto_migrate:
+        await asyncio.to_thread(db_migrate.upgrade_head, settings.database_url)
+    yield
+
+
+app = FastAPI(title="Bioinformatics Platform API", version="0.1.0", lifespan=lifespan)
 
 
 def get_paginated_query(

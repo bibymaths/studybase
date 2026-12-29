@@ -107,8 +107,16 @@ class MyEntity(MyEntityBase):
 
 
 =============================================================================
-TEMPLATE 4: New SQL table (add to packages/db/schema.sql)
+TEMPLATE 4: New SQL table
 =============================================================================
+
+Add a model to models.py, then generate a migration and refresh schema.sql:
+
+    cd apps/api
+    python db_migrate.py revision --autogenerate -m "add my_entities"
+    python scripts/dump_schema.py
+
+The resulting PostgreSQL DDL looks like this:
 
 CREATE TABLE IF NOT EXISTS my_entities (
     id             BIGSERIAL PRIMARY KEY,

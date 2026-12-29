@@ -353,7 +353,7 @@ async def test_dataset_matrix_feature_ids_filter(client: AsyncClient, db_session
     await db_session.flush()
 
     dataset = models.Dataset(
-        study_id=study.id, name="Matrix FID Dataset", modality="proteomics",
+        study_id=study.id, name="Matrix FID Dataset", modality="ptm",
         created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
     )
     db_session.add(dataset)
@@ -1136,7 +1136,7 @@ async def test_get_search_feature_level_match(client: AsyncClient, db_session: A
     dataset = models.Dataset(
         study_id=study.id,
         name="Some Dataset",
-        modality="proteomics",
+        modality="ptm",
     )
     db_session.add(dataset)
     await db_session.commit()
@@ -1169,7 +1169,7 @@ async def test_get_search_modality_distribution_from_datasets(client: AsyncClien
     db_session.add(study)
     await db_session.commit()
 
-    for modality in ("rna_seq", "rna_seq", "proteomics"):
+    for modality in ("rna_seq", "rna_seq", "ptm"):
         db_session.add(models.Dataset(study_id=study.id, name=f"ds_{modality}", modality=modality))
     await db_session.commit()
 
@@ -1179,12 +1179,12 @@ async def test_get_search_modality_distribution_from_datasets(client: AsyncClien
     md = body["modality_distribution"]
     assert isinstance(md, list)
     modality_names = [e["modality"] for e in md]
-    # rna_seq and proteomics should appear
+    # rna_seq and ptm should appear
     assert "rna_seq" in modality_names
-    assert "proteomics" in modality_names
-    # rna_seq count should be >= proteomics since there are 2 vs 1
+    assert "ptm" in modality_names
+    # rna_seq count should be >= ptm since there are 2 vs 1
     rna_count = next(e["count"] for e in md if e["modality"] == "rna_seq")
-    pro_count = next(e["count"] for e in md if e["modality"] == "proteomics")
+    pro_count = next(e["count"] for e in md if e["modality"] == "ptm")
     assert rna_count >= pro_count
 
 

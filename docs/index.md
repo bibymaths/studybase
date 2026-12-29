@@ -48,7 +48,7 @@ docker compose -f infra/docker-compose.yml up --build
 
 This starts:
 
-- **PostgreSQL** — schema auto-applied from `packages/db/schema.sql`
+- **PostgreSQL** — schema applied by the API's migrations at start-up
 - **FastAPI** — available at `http://localhost:8000`
 - **Next.js** — available at `http://localhost:3000`
 
@@ -97,7 +97,7 @@ platform-dev/
 │   │   └── scripts/     # CLI ingestion helpers
 │   └── web/          # Next.js frontend (TypeScript)
 ├── packages/
-│   ├── db/           # schema.sql + migrations
+│   ├── db/           # schema.sql (generated from the migrations)
 │   └── ui/           # Shared React component library
 ├── infra/
 │   └── docker-compose.yml

@@ -39,7 +39,7 @@ graph LR
 
 ## Database Schema
 
-All tables live in the single PostgreSQL database defined in `packages/db/schema.sql`.
+All tables live in one database (SQLite by default, or PostgreSQL). The schema is defined by the models in `apps/api/models.py` and built by the Alembic migrations in `apps/api/alembic/versions`; `packages/db/schema.sql` is the generated PostgreSQL DDL, for reference.
 
 ### Core tables
 

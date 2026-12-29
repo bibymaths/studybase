@@ -22,15 +22,15 @@ Usage::
 from __future__ import annotations
 
 import asyncio
-import os
 import random
 from datetime import datetime, timezone, timedelta
 from typing import Any
 
-from sqlalchemy import insert, text
+from sqlalchemy import insert
 
+import db_migrate
 import models
-from database import get_engine, get_sessionmaker
+from database import get_sessionmaker
 from manifest_schema import (
     DatasetManifest,
     FileResource,
@@ -40,7 +40,6 @@ from manifest_schema import (
     StudyManifest,
 )
 
-from pathlib import Path
 
 # ---------------------------------------------------------------------------
 # Reproducible random seed so tests get consistent data.
@@ -48,91 +47,15 @@ from pathlib import Path
 _RNG = random.Random(42)
 
 
-def find_schema_path() -> Path:
-    here = Path(__file__).resolve()
-    candidates = [
-        here.parent / "schema.sql",
-        here.parent / "packages" / "db" / "schema.sql",
-        here.parent.parent / "packages" / "db" / "schema.sql",
-        here.parent.parent.parent / "packages" / "db" / "schema.sql",
-        Path("/app/packages/db/schema.sql"),
-    ]
-
-    for path in candidates:
-        if path.exists():
-            return path
-
-    raise FileNotFoundError(
-        f"Could not locate schema.sql. Checked: {[str(p) for p in candidates]}"
-    )
-
-
 def _random_protein_sequence(length: int = 10) -> str:
     return "".join(_RNG.choices("ACDEFGHIKLMNPQRSTVWY", k=length))
 
 
-def _split_sql_statements(sql: str) -> list[str]:
-    """Split a SQL string into individual statements on semicolons.
-
-    Naive splitting on ``;`` breaks PL/pgSQL function bodies that contain
-    their own semicolons inside dollar-quoted blocks (``$$ ... $$``).
-    This helper scans the string character-by-character and only splits on
-    semicolons that are outside any dollar-quoted block.
-    """
-    statements: list[str] = []
-    buf = ""
-    i = 0
-    length = len(sql)
-    while i < length:
-        ch = sql[i]
-        if ch == "$":
-            # Look for the closing $ of a dollar-quote tag (e.g. ``$tag$``).
-            end_tag = sql.find("$", i + 1)
-            if end_tag != -1:
-                tag = sql[i : end_tag + 1]
-                close = sql.find(tag, end_tag + 1)
-                if close != -1:
-                    # Consume the entire dollar-quoted block verbatim.
-                    buf += sql[i : close + len(tag)]
-                    i = close + len(tag)
-                    continue
-        if ch == ";":
-            stmt = buf.strip()
-            if stmt:
-                statements.append(stmt)
-            buf = ""
-        else:
-            buf += ch
-        i += 1
-    # Handle a trailing statement with no closing semicolon.
-    if buf.strip():
-        statements.append(buf.strip())
-    return statements
-
-
 async def reset_schema() -> None:
-    """Create all tables from the schema.sql file.
+    """Bring the configured database up to date with the migrations."""
+    from config import get_settings
 
-    The schema file location is resolved in this order:
-    1. ``SCHEMA_SQL_PATH`` environment variable (set in Docker via docker-compose).
-    2. Relative path from the repo root (works for local development outside Docker).
-    """
-    engine = get_engine()
-    schema_env = os.environ.get("SCHEMA_SQL_PATH")
-    if schema_env:
-        schema_path = Path(schema_env)
-    else:
-        # Local dev: repo root is 2 levels up from apps/api/seed.py
-        schema_path = find_schema_path()
-    schema_sql = schema_path.read_text()
-
-    # Split on semicolons while respecting dollar-quoted PL/pgSQL blocks
-    # (e.g. $$ ... $$ bodies used in trigger functions).
-    statements = _split_sql_statements(schema_sql)
-
-    async with engine.begin() as conn:
-        for stmt in statements:
-            await conn.execute(text(stmt))
+    await asyncio.to_thread(db_migrate.upgrade_head, get_settings().database_url)
 
 
 # ---------------------------------------------------------------------------

@@ -47,8 +47,8 @@ SQLITE_DDL = [
 ]
 
 
-# Run in order after the ``studies`` table is created on PostgreSQL.  The same
-# statements are in packages/db/schema.sql.
+# Run in order after the ``studies`` table is created on PostgreSQL.  The baseline
+# migration (alembic/versions/0001_baseline.py) holds its own copy.
 POSTGRES_DDL = [
     "CREATE INDEX IF NOT EXISTS idx_studies_fts ON studies USING GIN (search_vector)",
     "CREATE INDEX IF NOT EXISTS idx_studies_ontology ON studies USING GIN (ontology)",

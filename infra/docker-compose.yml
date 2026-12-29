@@ -11,8 +11,11 @@ services:
 #      - "5432:5432"
     volumes:
       - db_data:/var/lib/postgresql/data
-      # Auto-initialise the schema on first container start.
-      - ../packages/db/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d bioinfo"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
   # Optional S3-compatible object storage.  No code uses S3 yet (see #47), so it
   # only starts on request:  docker compose --profile s3 up
@@ -32,18 +35,16 @@ services:
   api:
     build:
       context: ../apps/api
+    # The API applies the Alembic migrations when it starts (AUTO_MIGRATE).
     command: uvicorn main:app --host 0.0.0.0 --port 8000
     environment:
       DATABASE_URL: postgresql+asyncpg://postgres:postgres@db:5432/bioinfo
       STORAGE_DIR: /data/storage
-      # Path to schema.sql inside the container (used by seed.py).
-      SCHEMA_SQL_PATH: /db/schema.sql
     volumes:
       - api_storage:/data/storage
-      # Make schema.sql available to seed.py inside the container.
-      - ../packages/db/schema.sql:/db/schema.sql:ro
     depends_on:
-      - db
+      db:
+        condition: service_healthy
     ports:
       - "8000:8000"
 

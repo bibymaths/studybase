@@ -91,10 +91,10 @@ while true; do
   sleep "${DB_READY_INTERVAL}"
 done
 
-# Schema initialisation: only runs automatically on the very first start because
-# packages/db/schema.sql is mounted under docker-entrypoint-initdb.d.
-# To apply schema changes on an existing database, run your migration tool here.
-info "Schema is managed by docker-entrypoint-initdb.d (first run) or your migration tool."
+# Schema: the API container applies the Alembic migrations when it starts
+# (AUTO_MIGRATE=true, the default).  A database built from the old schema.sql
+# must be stamped once instead:  docker compose exec api python db_migrate.py stamp 0001
+info "Schema is brought up to date by the API at start-up (alembic upgrade head)."
 
 # ---------------------------------------------------------------------------
 # Step 5 – Health check
