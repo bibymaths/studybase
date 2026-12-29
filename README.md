@@ -23,7 +23,7 @@ platform-dev/
 | `main.py` | FastAPI app set-up: migrations at start-up, routers |
 | `routers/` | Endpoints, one module per area (studies, datasets, records, matrix, files, search, trajectory, curation, audit_logs, health) |
 | `deps.py` | Shared dependencies: cursor pagination, the admin check |
-| `packkit.py`, `packs/` | Data-type packs (RNA-seq, PTM, time series); `PACKS` in `.env` switches them on (see `docs/packs.md`) |
+| `packkit.py`, `packs/` | Data-type packs: RNA-seq, PTM, time series, proteomics, metabolomics, lipidomics, single-cell RNA-seq, variants, epigenomics, DNA methylation, microbiome; `PACKS` in `.env` switches them on (see `docs/packs.md`) |
 | `models.py` | SQLAlchemy ORM models (async-safe) |
 | `schemas.py` | Pydantic v2 response/request models |
 | `manifest_schema.py` | Pydantic v2 study manifest validation (ontology, accessions) |

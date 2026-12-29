@@ -22,10 +22,18 @@
         "modality": {
           "description": "A modality of the core or of a pack switched on",
           "enum": [
+            "epigenomics",
             "generic",
+            "lipidomics",
+            "metabolomics",
+            "methylation",
+            "microbiome",
+            "proteomics",
             "ptm",
             "rna_seq",
-            "time_series"
+            "scrna_seq",
+            "time_series",
+            "variants"
           ],
           "title": "Modality",
           "type": "string"
@@ -120,6 +128,19 @@
       "additionalProperties": true,
       "description": "Controlled vocabulary and biological taxonomy for the study.",
       "properties": {
+        "cell_type_cl": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Cell Ontology term of the main cell type, format CL:XXXXXXX",
+          "title": "Cell Type Cl"
+        },
         "disease_mondo": {
           "anyOf": [
             {
@@ -132,6 +153,32 @@
           "default": null,
           "description": "MONDO disease term, format MONDO:XXXXXXX (7 digits)",
           "title": "Disease Mondo"
+        },
+        "environment_envo": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Environment Ontology term of the sampled environment",
+          "title": "Environment Envo"
+        },
+        "genome_assembly": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Reference genome the coordinates refer to, e.g. GRCh38",
+          "title": "Genome Assembly"
         },
         "mod_unimod": {
           "anyOf": [
@@ -251,6 +298,76 @@
       "additionalProperties": true,
       "description": "External repository identifiers for the study's raw data.",
       "properties": {
+        "arrayexpress": {
+          "anyOf": [
+            {
+              "pattern": "^E-[A-Z]{4}-\\d+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "ArrayExpress / BioStudies, e.g. E-MTAB-1234",
+          "title": "Arrayexpress"
+        },
+        "bioproject": {
+          "anyOf": [
+            {
+              "pattern": "^PRJ(NA|EB|DB)\\d+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "BioProject (NCBI, ENA, DDBJ), e.g. PRJNA12345",
+          "title": "Bioproject"
+        },
+        "dbgap": {
+          "anyOf": [
+            {
+              "pattern": "^phs\\d{6}(\\.v\\d+\\.p\\d+)?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "dbGaP study, e.g. phs000001.v1.p1",
+          "title": "Dbgap"
+        },
+        "ega": {
+          "anyOf": [
+            {
+              "pattern": "^EGAS\\d{11}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "European Genome-phenome Archive study, e.g. EGAS00001000001",
+          "title": "Ega"
+        },
+        "encode": {
+          "anyOf": [
+            {
+              "pattern": "^ENCSR[0-9A-Z]{6}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "ENCODE experiment, e.g. ENCSR000AAA",
+          "title": "Encode"
+        },
         "geo": {
           "anyOf": [
             {
@@ -264,6 +381,76 @@
           "default": null,
           "description": "NCBI GEO series accession, e.g. GSE12345",
           "title": "Geo"
+        },
+        "jpost": {
+          "anyOf": [
+            {
+              "pattern": "^JPST\\d{6}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "jPOST repository, e.g. JPST000001",
+          "title": "Jpost"
+        },
+        "massive": {
+          "anyOf": [
+            {
+              "pattern": "^MSV\\d{9}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "MassIVE dataset, e.g. MSV000080000",
+          "title": "Massive"
+        },
+        "metabolights": {
+          "anyOf": [
+            {
+              "pattern": "^MTBLS\\d+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "MetaboLights study accession, e.g. MTBLS1",
+          "title": "Metabolights"
+        },
+        "metabolomics_workbench": {
+          "anyOf": [
+            {
+              "pattern": "^ST\\d{6}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Metabolomics Workbench study, e.g. ST000001",
+          "title": "Metabolomics Workbench"
+        },
+        "mgnify": {
+          "anyOf": [
+            {
+              "pattern": "^MGYS\\d{8}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "MGnify study, e.g. MGYS00000001",
+          "title": "Mgnify"
         },
         "pride": {
           "anyOf": [

@@ -5,15 +5,25 @@ samples, features, measurements and files**, with provenance, annotations,
 versions, QC, curation, audit, search and export. Anything specific to one kind
 of data comes from a **pack**.
 
-Three packs are built in, and all three are switched on by default:
+11 packs are built in, and all are switched on by default:
 
 | Pack | Modality | Default feature type | Feature types | Tables |
 |---|---|---|---|---|
-| `rnaseq` | `rna_seq` | `gene` | `gene`, `transcript` | `gene_features`, `transcript_features`, `expression_measurements` |
-| `ptm` | `ptm` | `ptm_site` | `protein`, `peptide`, `ptm_site` | `proteins`, `peptides`, `ptm_sites`, `ptm_measurements` |
+| `epigenomics` | `epigenomics` | `genomic_region` | `genomic_region` | `region_features` |
+| `lipidomics` | `lipidomics` | `lipid` | `lipid` | `lipid_features` |
+| `metabolomics` | `metabolomics` | `metabolite` | `metabolite` | `metabolite_features` |
+| `methylation` | `methylation` | `cpg_site` | `cpg_site` | `cpg_features` |
+| `microbiome` | `microbiome` | `taxon` | `taxon` | `taxon_features` |
+| `proteomics` | `proteomics` | `protein_group` | `protein_group` | `protein_groups` |
+| `ptm` | `ptm` | `ptm_site` | `peptide`, `protein`, `ptm_site` | `peptides`, `proteins`, `ptm_measurements`, `ptm_sites` |
+| `rnaseq` | `rna_seq` | `gene` | `gene`, `transcript` | `expression_measurements`, `gene_features`, `transcript_features` |
+| `scrnaseq` | `scrna_seq` | `gene` | `gene` | `cell_annotations` |
 | `timeseries` | `time_series` | `custom` | (any) | none: it uses the core `timepoints` |
+| `variants` | `variants` | `variant` | `variant` | `genotype_calls`, `variant_features` |
 
-The core itself always accepts the feature type `custom`.
+The core itself always accepts the modality `generic` and the feature type
+`custom`. Each pack's manifest rules, accession types and value scales are
+listed in the [ingestion guide](data-ingestion.md#modality-specific-requirements).
 
 ## Switching packs on and off
 

@@ -133,12 +133,20 @@ The modalities, and the rules that come with them, are those of the
 [packs](packs.md) switched on. The core accepts `generic` datasets (features of
 type `custom`) with no further rules. The built-in packs add:
 
-| Pack | Modality | Required fields | Accession keys | Ontology keys |
-|---|---|---|---|---|
-| core | `generic` | none | | `ncbi_taxon_id` (required), `tissue_bto`, `disease_mondo` |
-| `rnaseq` | `rna_seq` | `accessions.geo` or `accessions.sra` in the study block | `geo` (`GSE…`), `sra` (`SRP…`) | |
-| `ptm` | `ptm` | `accessions.pride` or `accessions.proteome_exchange` in the study block | `pride`, `proteome_exchange` (`PXD…`) | `mod_unimod` (list) |
-| `timeseries` | `time_series` | `time_unit` in the dataset block | | |
+| Pack | Modality | Required (one of) | Accession keys | Ontology keys | Value types (trajectory scale) |
+|---|---|---|---|---|---|
+| core | `generic` | none | | `ncbi_taxon_id` (required), `tissue_bto`, `disease_mondo` | |
+| `epigenomics` | `epigenomics` | `accessions.geo` or `accessions.sra` or `accessions.encode` | `geo`, `sra`, `encode` | `genome_assembly` | `peak_signal` linear, `peak_count` linear, `peak_log2_fold_enrichment` log |
+| `lipidomics` | `lipidomics` | `accessions.metabolights` or `accessions.metabolomics_workbench` | `metabolights`, `metabolomics_workbench` |  | `lipid_intensity` linear, `lipid_concentration` linear, `lipid_log2_intensity` log |
+| `metabolomics` | `metabolomics` | `accessions.metabolights` or `accessions.metabolomics_workbench` | `metabolights`, `metabolomics_workbench` |  | `metabolite_intensity` linear, `metabolite_concentration` linear, `metabolite_log2_intensity` log |
+| `methylation` | `methylation` | `accessions.geo` or `accessions.arrayexpress` or `accessions.ega` | `geo`, `arrayexpress`, `ega` | `genome_assembly` | `methylation_beta` linear, `methylation_m_value` log |
+| `microbiome` | `microbiome` | `accessions.sra` or `accessions.bioproject` or `accessions.mgnify` | `sra`, `bioproject`, `mgnify` | `environment_envo` | `taxon_count` linear, `taxon_relative_abundance` linear, `taxon_clr` log |
+| `proteomics` | `proteomics` | `accessions.pride` or `accessions.proteome_exchange` or `accessions.massive` or `accessions.jpost` | `pride`, `proteome_exchange`, `massive`, `jpost` |  | `protein_intensity` linear, `protein_lfq` linear, `protein_log2_intensity` log, `protein_tmt_log2_ratio` log |
+| `ptm` | `ptm` | `accessions.pride` or `accessions.proteome_exchange` | `pride`, `proteome_exchange` | `mod_unimod` | `ptm` linear, `ptm_intensity` linear, `ptm_log2_ratio` log |
+| `rnaseq` | `rna_seq` | `accessions.geo` or `accessions.sra` | `geo`, `sra` |  | `rna_count` linear, `rna_tpm` linear, `rna_log2_cpm` log, `rna_log2_fold_change` log |
+| `scrnaseq` | `scrna_seq` | `accessions.geo` or `accessions.sra` or `accessions.arrayexpress` | `geo`, `sra`, `arrayexpress` | `cell_type_cl` | `scrna_count` linear, `scrna_log1p_normalized` log |
+| `timeseries` | `time_series` | `time_unit` in the dataset block |  |  |  |
+| `variants` | `variants` | `accessions.dbgap` or `accessions.ega` or `accessions.bioproject` or `accessions.sra` | `ega`, `bioproject`, `sra`, `dbgap` | `genome_assembly` | `variant_dosage` linear, `variant_allele_frequency` linear |
 
 Other keys in `ontology` and `accessions` are kept as given (they are not
 checked, and not dropped).
