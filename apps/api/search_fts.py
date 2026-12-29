@@ -16,8 +16,7 @@ from __future__ import annotations
 
 import re
 
-from sqlalchemy import DDL, Integer, event, text
-from sqlalchemy.sql.elements import TextClause
+from sqlalchemy import DDL, Float, Integer, event, text
 
 FTS_TABLE = "studies_fts"
 
@@ -102,10 +101,19 @@ def match_expression(q: str, columns: list[str]) -> str | None:
     return "{" + " ".join(columns) + "} : (" + phrase + ")"
 
 
-def matching_ids(expression: str) -> TextClause:
-    """A ``SELECT rowid`` over the FTS table, for use in ``Study.id.in_(...)``."""
+def ranked_matches(expression: str):
+    """A subquery of matching studies: ``fts_id`` and ``fts_score``.
+
+    ``fts_score`` is FTS5's BM25 negated, so that a higher score means a better
+    match, as with PostgreSQL's ``ts_rank``.  Scores compare within one backend
+    only.
+    """
     return (
-        text(f"SELECT rowid FROM {FTS_TABLE} WHERE {FTS_TABLE} MATCH :fts_q")
+        text(
+            f"SELECT rowid AS fts_id, -bm25({FTS_TABLE}) AS fts_score "
+            f"FROM {FTS_TABLE} WHERE {FTS_TABLE} MATCH :fts_q"
+        )
         .bindparams(fts_q=expression)
-        .columns(rowid=Integer)
+        .columns(fts_id=Integer, fts_score=Float)
+        .subquery("fts")
     )

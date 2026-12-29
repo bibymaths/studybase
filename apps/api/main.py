@@ -26,7 +26,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import ValidationError
-from sqlalchemy import String, and_, asc, func, or_, select
+from sqlalchemy import String, and_, asc, desc, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -868,6 +868,13 @@ async def search_studies(
 
     Multiple ontology filters are combined with AND semantics.
 
+    **Order and pagination.** With a text query (``q``) and study-level fields,
+    studies are ordered by relevance (PostgreSQL ``ts_rank``, SQLite FTS5 BM25;
+    each study carries its ``relevance``, comparable within one backend only),
+    and ``next_cursor`` is an offset into that order.  Without a text query they
+    are ordered by id and ``next_cursor`` is the last id.  ``order`` in the
+    response says which ("relevance" or "id"); pass ``next_cursor`` back as is.
+
     Returns paginated :class:`schemas.StudySummary` objects plus enriched
     result summaries: ``dataset_matches``, ``measurement_info``,
     ``matrix_info``, ``modality_distribution``, and ``tissue_distribution``.
@@ -909,28 +916,32 @@ async def search_studies(
     study_stmt = select(models.Study).where(models.Study.is_deleted.is_(False))
 
     search_study_level = "study" in enabled_fields or "description" in enabled_fields
+    # With a text query, studies are ordered by relevance (ts_rank / BM25) and
+    # the cursor is an offset into that order; without one, by id with an id cursor.
+    score_expr = None
     if q and search_study_level:
         if is_postgres:
             # On PostgreSQL, honor field scoping:
             # - if both study and description are enabled, use the combined search_vector;
             # - otherwise, build field-specific to_tsvector conditions.
+            tsquery = func.plainto_tsquery("english", q)
             if "study" in enabled_fields and "description" in enabled_fields:
-                study_stmt = study_stmt.where(
-                    models.Study.search_vector.op("@@")(func.plainto_tsquery("english", q))
-                )
+                study_stmt = study_stmt.where(models.Study.search_vector.op("@@")(tsquery))
+                score_expr = func.ts_rank(models.Study.search_vector, tsquery)
             else:
-                tsquery = func.plainto_tsquery("english", q)
                 study_conditions = []
-                if "study" in enabled_fields:
-                    study_conditions.append(
-                        func.to_tsvector("english", models.Study.name).op("@@")(tsquery)
-                    )
-                if "description" in enabled_fields:
-                    study_conditions.append(
-                        func.to_tsvector("english", models.Study.description).op("@@")(tsquery)
-                    )
+                scores = []
+                for field, column in (
+                    ("study", models.Study.name),
+                    ("description", models.Study.description),
+                ):
+                    if field in enabled_fields:
+                        vector = func.to_tsvector("english", func.coalesce(column, ""))
+                        study_conditions.append(vector.op("@@")(tsquery))
+                        scores.append(func.ts_rank(vector, tsquery))
                 if study_conditions:
                     study_stmt = study_stmt.where(or_(*study_conditions))
+                    score_expr = scores[0] if len(scores) == 1 else scores[0] + scores[1]
         else:
             # SQLite: the FTS5 table studies_fts gives the same word-and-stem
             # matching as the tsvector search above (see search_fts.py).
@@ -943,9 +954,9 @@ async def search_studies(
             if expression is None:
                 study_stmt = study_stmt.where(models.Study.id.is_(None))
             else:
-                study_stmt = study_stmt.where(
-                    models.Study.id.in_(search_fts.matching_ids(expression))
-                )
+                fts = search_fts.ranked_matches(expression)
+                study_stmt = study_stmt.join(fts, fts.c.fts_id == models.Study.id)
+                score_expr = fts.c.fts_score
     elif q and not search_study_level:
         # No study-level text search enabled; return an empty paginated set from study query.
         study_stmt = study_stmt.where(models.Study.id.is_(None))
@@ -978,18 +989,31 @@ async def search_studies(
                 == value
             )
 
-    # Cursor-based pagination.
-    if cursor is not None:
-        study_stmt = study_stmt.where(models.Study.id > cursor)
-    study_stmt = study_stmt.order_by(asc(models.Study.id)).limit(limit + 1)
-
-    study_result = await session.execute(study_stmt)
-    study_items = study_result.scalars().all()
-
+    # Pagination: by relevance with an offset cursor, or by id with an id cursor.
     next_cursor = None
-    if len(study_items) > limit:
-        next_cursor = study_items[limit - 1].id
-        study_items = study_items[:limit]
+    relevance: dict[int, float] = {}
+    if score_expr is not None:
+        offset = max(cursor or 0, 0)
+        study_stmt = (
+            study_stmt.add_columns(score_expr.label("relevance"))
+            .order_by(desc("relevance"), asc(models.Study.id))
+            .offset(offset)
+            .limit(limit + 1)
+        )
+        rows = (await session.execute(study_stmt)).all()
+        if len(rows) > limit:
+            next_cursor = offset + limit
+            rows = rows[:limit]
+        study_items = [row[0] for row in rows]
+        relevance = {row[0].id: float(row[1]) for row in rows}
+    else:
+        if cursor is not None:
+            study_stmt = study_stmt.where(models.Study.id > cursor)
+        study_stmt = study_stmt.order_by(asc(models.Study.id)).limit(limit + 1)
+        study_items = (await session.execute(study_stmt)).scalars().all()
+        if len(study_items) > limit:
+            next_cursor = study_items[limit - 1].id
+            study_items = study_items[:limit]
 
     study_ids_from_studies = {s.id for s in study_items}
 
@@ -1256,7 +1280,13 @@ async def search_studies(
 
     return {
         "query": q or "",
-        "data": [schemas.StudySummary.model_validate(item) for item in study_items],
+        "order": "relevance" if score_expr is not None else "id",
+        "data": [
+            schemas.StudySummary.model_validate(item).model_copy(
+                update={"relevance": relevance.get(item.id)}
+            )
+            for item in study_items
+        ],
         "next_cursor": next_cursor,
         "match_summary": {
             # total_studies reflects the paginated study_items set (what is returned in data).

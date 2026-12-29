@@ -100,5 +100,6 @@ python db_migrate.py stamp 0001
 
 Study search matches whole words after stemming on both backends (PostgreSQL
 `tsvector`, SQLite FTS5 with the Porter stemmer), and every word of the query
-must appear. One difference: PostgreSQL ignores English stop words ("the",
+must appear. Results with a text query are ranked by relevance (`ts_rank` on
+PostgreSQL, BM25 on SQLite); the scores are comparable within one backend only. One difference: PostgreSQL ignores English stop words ("the",
 "of") in the query, SQLite does not.

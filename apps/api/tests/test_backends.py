@@ -242,3 +242,62 @@ def test_script_database_url_defaults_to_settings(script, monkeypatch):
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     assert mod._get_database_url() == get_settings().database_url
+
+
+# ---------------------------------------------------------------------------
+# Ranked search: with a text query, studies come back by relevance
+# ---------------------------------------------------------------------------
+
+
+async def _search(client: AsyncClient, **params) -> dict:
+    resp = await client.get("/search", params=params)
+    assert resp.status_code == 200, resp.text
+    return resp.json()
+
+
+async def test_search_ranks_better_matches_first(client, db_session):
+    # Created first, so ordering by id would put it first.
+    weak = await _study(
+        db_session,
+        "Rkqa Weak Match",
+        "A long description of many unrelated things that mentions zorblat only "
+        "once among a lot of other words about tissues, cohorts and methods.",
+    )
+    strong = await _study(db_session, "Rkqa Zorblat Atlas", "zorblat zorblat zorblat")
+    body = await _search(client, q="zorblat", limit=100)
+    ids = [s["id"] for s in body["data"]]
+    assert ids.index(strong.id) < ids.index(weak.id)
+    assert body["order"] == "relevance"
+    scores = {s["id"]: s["relevance"] for s in body["data"]}
+    assert scores[strong.id] > scores[weak.id]
+
+
+async def test_ranked_pages_cover_every_match_once(client, db_session):
+    made = []
+    for n in range(1, 6):
+        made.append(await _study(db_session, f"Rkqb Page {n}", " ".join(["quillon"] * n)))
+    seen: list[int] = []
+    scores: list[float] = []
+    cursor = None
+    for _ in range(10):
+        params = {"q": "quillon", "limit": 2}
+        if cursor is not None:
+            params["cursor"] = cursor
+        body = await _search(client, **params)
+        seen += [s["id"] for s in body["data"]]
+        scores += [s["relevance"] for s in body["data"]]
+        cursor = body["next_cursor"]
+        if cursor is None:
+            break
+    assert sorted(seen) == sorted(s.id for s in made)
+    assert len(seen) == len(set(seen))
+    assert scores == sorted(scores, reverse=True)
+
+
+async def test_search_without_text_keeps_id_order(client, db_session):
+    await _study(db_session, "Rkqc Plain")
+    body = await _search(client, limit=100)
+    assert body["order"] == "id"
+    ids = [s["id"] for s in body["data"]]
+    assert ids == sorted(ids)
+    assert all(s.get("relevance") is None for s in body["data"])

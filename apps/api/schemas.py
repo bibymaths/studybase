@@ -56,6 +56,9 @@ class StudySummary(BaseModel):
     ontology: dict[str, Any] | None = None
     accessions: dict[str, Any] | None = None
     created_at: datetime | None = None
+    # How well the study matches the text query (higher is better); None when
+    # the search had no text query.  Comparable within one backend only.
+    relevance: float | None = None
 
     model_config = {"from_attributes": True}
 
