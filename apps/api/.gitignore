@@ -1,1 +1,5 @@
 nohup.out
+
+# Default local data (SQLite database and file storage)
+data/
+storage/

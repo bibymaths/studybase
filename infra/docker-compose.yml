@@ -1,3 +1,5 @@
+# One way to deploy: PostgreSQL, the API and the web app in containers.
+# Not needed for development; see docs/deployment.md for running without Docker.
 services:
   db:
     image: postgres:14
@@ -12,8 +14,11 @@ services:
       # Auto-initialise the schema on first container start.
       - ../packages/db/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
 
+  # Optional S3-compatible object storage.  No code uses S3 yet (see #47), so it
+  # only starts on request:  docker compose --profile s3 up
   minio:
     image: minio/minio
+    profiles: ["s3"]
     environment:
       MINIO_ACCESS_KEY: minioadmin
       MINIO_SECRET_KEY: minioadmin
@@ -39,7 +44,6 @@ services:
       - ../packages/db/schema.sql:/db/schema.sql:ro
     depends_on:
       - db
-      - minio
     ports:
       - "8000:8000"
 

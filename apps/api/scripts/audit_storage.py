@@ -22,7 +22,6 @@ Exit codes:
 """
 from __future__ import annotations
 
-from api import models
 import argparse
 import asyncio
 import logging
@@ -31,12 +30,16 @@ import sys
 from pathlib import Path
 
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 # Allow running from the scripts/ subdirectory or directly from apps/api/
 _API_DIR = Path(__file__).resolve().parent.parent
 if str(_API_DIR) not in sys.path:
     sys.path.insert(0, str(_API_DIR))
+
+import models  # noqa: E402 (needs the sys.path entry above)
+from config import get_settings  # noqa: E402 (needs the sys.path entry above)
+from database import create_engine_for  # noqa: E402 (needs the sys.path entry above)
 
 # ---------------------------------------------------------------------------
 # Logging setup
@@ -56,13 +59,8 @@ logger = logging.getLogger("audit_storage")
 
 
 def _get_database_url() -> str:
-    url = os.environ.get("DATABASE_URL")
-    if not url:
-        raise RuntimeError(
-            "DATABASE_URL environment variable is not set. "
-            "Example: postgresql+asyncpg://user:pass@host/db"
-        )
-    return url
+    """DATABASE_URL from the environment or .env, else the API's default (SQLite)."""
+    return os.environ.get("DATABASE_URL") or get_settings().database_url
 
 
 def _get_storage_dir() -> Path:
@@ -85,7 +83,7 @@ async def audit_storage(clean_orphans: bool) -> None:
     db_url = _get_database_url()
     storage_dir = _get_storage_dir()
 
-    engine = create_async_engine(db_url, echo=False)
+    engine = create_engine_for(db_url, echo=False)
     session_factory = async_sessionmaker(
         bind=engine, expire_on_commit=False, class_=AsyncSession
     )

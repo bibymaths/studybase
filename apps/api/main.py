@@ -32,6 +32,7 @@ import audit
 import manifest_schema
 import models
 import schemas
+import search_fts
 from database import get_session
 
 app = FastAPI(title="Bioinformatics Platform API", version="0.1.0")
@@ -774,6 +775,17 @@ async def get_file(
         headers={"Content-Disposition": f'attachment; filename="{file_path.name}"'},
     )
 
+def _as_json_number(value: str) -> int | float | None:
+    """Return ``value`` as the JSON number it spells, or None ("9606" -> 9606)."""
+    try:
+        parsed = json.loads(value)
+    except ValueError:
+        return None
+    if isinstance(parsed, bool) or not isinstance(parsed, (int, float)):
+        return None
+    return parsed
+
+
 # Regex for valid JSONB ontology filter keys (alphanumeric + underscore, must
 # start with a letter or underscore).  Validated to prevent JSON path injection
 # on SQLite where paths are interpolated into strings.
@@ -801,7 +813,8 @@ async def search_studies(
     """Global search across studies and dataset-level content.
 
     **Full-text search** (``q``) matches against:
-    - study name and description (via tsvector on PostgreSQL, ILIKE on SQLite)
+    - study name and description, as whole words after stemming (tsvector on
+      PostgreSQL, FTS5 on SQLite)
     - study ontology term values
     - dataset name, description, and modality
     - feature names within datasets
@@ -889,22 +902,37 @@ async def search_studies(
                 if study_conditions:
                     study_stmt = study_stmt.where(or_(*study_conditions))
         else:
-            like_q = f"%{q.lower()}%"
-            study_conditions = []
-            if "study" in enabled_fields:
-                study_conditions.append(models.Study.name.ilike(like_q))
-            if "description" in enabled_fields:
-                study_conditions.append(models.Study.description.ilike(like_q))
-            study_stmt = study_stmt.where(or_(*study_conditions))
+            # SQLite: the FTS5 table studies_fts gives the same word-and-stem
+            # matching as the tsvector search above (see search_fts.py).
+            fts_columns = [
+                column
+                for field, column in (("study", "name"), ("description", "description"))
+                if field in enabled_fields
+            ]
+            expression = search_fts.match_expression(q, fts_columns)
+            if expression is None:
+                study_stmt = study_stmt.where(models.Study.id.is_(None))
+            else:
+                study_stmt = study_stmt.where(
+                    models.Study.id.in_(search_fts.matching_ids(expression))
+                )
     elif q and not search_study_level:
         # No study-level text search enabled; return an empty paginated set from study query.
         study_stmt = study_stmt.where(models.Study.id.is_(None))
 
     for key, value in ontology_filters.items():
         if is_postgres:
-            study_stmt = study_stmt.where(models.Study.ontology.op("@>")(
-                func.cast({key: value}, models.Study.ontology.type)
-            ))
+            # A query value is always a string, but the stored value may be a
+            # number (ncbi_taxon_id: 9606).  Match either, as SQLite's text
+            # comparison does; containment (@>) keeps the GIN index usable.
+            candidates: List[Any] = [value]
+            number = _as_json_number(value)
+            if number is not None:
+                candidates.append(number)
+            study_stmt = study_stmt.where(or_(*(
+                models.Study.ontology.op("@>")(func.cast({key: c}, models.Study.ontology.type))
+                for c in candidates
+            )))
         else:
             study_stmt = study_stmt.where(
                 func.cast(

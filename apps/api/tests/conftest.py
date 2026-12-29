@@ -5,11 +5,7 @@ from typing import AsyncGenerator
 import pytest
 import pytest_asyncio
 from httpx import AsyncClient, ASGITransport
-from sqlalchemy.ext.asyncio import (
-    AsyncSession,
-    async_sessionmaker,
-    create_async_engine,
-)
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.pool import StaticPool
 
 import sys
@@ -17,13 +13,17 @@ import os
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
-from database import Base, get_session
+from database import Base, create_engine_for, get_session
 from main import app
 
 # StaticPool ensures all sessions share the same in-memory SQLite connection,
 # preventing "table not found" errors when tests create tables in one connection
 # and query them in another.
-TEST_DATABASE_URL = "sqlite+aiosqlite:///:memory:"
+#
+# TEST_DATABASE_URL selects another backend (CI runs the suite on PostgreSQL
+# too).  Unset, the suite runs on in-memory SQLite and needs nothing else.
+TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL", "sqlite+aiosqlite:///:memory:")
+IS_SQLITE = TEST_DATABASE_URL.startswith("sqlite")
 
 
 @pytest.fixture(scope="session")
@@ -35,13 +35,20 @@ def event_loop():
 
 @pytest_asyncio.fixture(scope="session")
 async def engine():
-    eng = create_async_engine(
-        TEST_DATABASE_URL,
-        echo=False,
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
+    # create_engine_for applies the app's connection set-up (SQLite: foreign keys on).
+    if IS_SQLITE:
+        eng = create_engine_for(
+            TEST_DATABASE_URL,
+            echo=False,
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+    else:
+        eng = create_engine_for(TEST_DATABASE_URL, echo=False)
     async with eng.begin() as conn:
+        if not IS_SQLITE:
+            # A real server keeps tables between runs: start from empty.
+            await conn.run_sync(Base.metadata.drop_all)
         await conn.run_sync(Base.metadata.create_all)
     yield eng
     await eng.dispose()

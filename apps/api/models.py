@@ -27,6 +27,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB as _PG_JSONB, TSVECTOR as _PG_TSVECTOR
 from sqlalchemy.orm import relationship
 
+import search_fts
 from database import Base
 
 # Use BIGINT on PostgreSQL, INTEGER on other engines (e.g., SQLite for tests).
@@ -34,7 +35,9 @@ _PK_TYPE = BigInteger().with_variant(Integer, "sqlite")
 _FK_TYPE = BigInteger().with_variant(Integer, "sqlite")
 
 # Use JSONB on PostgreSQL (better indexing/operators), fall back to JSON on SQLite.
-_JSONB = _PG_JSONB().with_variant(JSON(), "sqlite")
+# none_as_null: a Python None is stored as SQL NULL, not as the JSON literal
+# 'null', so a missing value stays missing (and ``IS NULL`` finds it).
+_JSONB = _PG_JSONB(none_as_null=True).with_variant(JSON(none_as_null=True), "sqlite")
 
 # Use TSVECTOR on PostgreSQL for full-text search, fall back to Text on SQLite.
 _TSVECTOR = _PG_TSVECTOR().with_variant(Text, "sqlite")
@@ -75,6 +78,10 @@ class Study(Base):
     search_vector = Column(_TSVECTOR)
 
     datasets = relationship("Dataset", back_populates="study")
+
+
+# SQLite full-text search over studies (PostgreSQL uses search_vector).
+search_fts.register(Study.__table__)
 
 
 class Dataset(Base):
@@ -138,7 +145,7 @@ class Sample(Base):
     description = Column(Text)
     sample_type = Column(Text)
     timepoint_id = Column(_FK_TYPE, ForeignKey("timepoints.id", ondelete="SET NULL"))
-    meta = Column(JSON)
+    meta = Column(_JSONB)
     created_at = Column(DateTime)
     updated_at = Column(DateTime)
 
@@ -156,7 +163,7 @@ class Feature(Base):
     name = Column(Text, nullable=False)
     description = Column(Text)
     feature_type = Column(String, nullable=False)
-    meta = Column(JSON)
+    meta = Column(_JSONB)
 
     dataset = relationship("Dataset", back_populates="features")
     measurements = relationship("Measurement", back_populates="feature")

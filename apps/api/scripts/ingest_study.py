@@ -18,9 +18,6 @@ Exit codes:
 """
 from __future__ import annotations
 
-from api import models
-from api.manifest_schema import StudyManifest
-from api.validate_dataset_qc import run_qc_pipeline
 
 import asyncio
 import json
@@ -33,12 +30,18 @@ from pathlib import Path
 
 import pandas as pd
 from pydantic import ValidationError
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 # Allow running from the scripts/ subdirectory or directly from apps/api/
 _API_DIR = Path(__file__).resolve().parent.parent
 if str(_API_DIR) not in sys.path:
     sys.path.insert(0, str(_API_DIR))
+
+import models  # noqa: E402 (needs the sys.path entry above)
+from manifest_schema import StudyManifest  # noqa: E402 (needs the sys.path entry above)
+from validate_dataset_qc import run_qc_pipeline  # noqa: E402 (needs the sys.path entry above)
+from config import get_settings  # noqa: E402 (needs the sys.path entry above)
+from database import create_engine_for  # noqa: E402 (needs the sys.path entry above)
 
 # ---------------------------------------------------------------------------
 # Logging setup
@@ -57,13 +60,8 @@ logger = logging.getLogger("ingest_study")
 # ---------------------------------------------------------------------------
 
 def _get_database_url() -> str:
-    url = os.environ.get("DATABASE_URL")
-    if not url:
-        raise RuntimeError(
-            "DATABASE_URL environment variable is not set. "
-            "Example: postgresql+asyncpg://user:pass@host/db"
-        )
-    return url
+    """DATABASE_URL from the environment or .env, else the API's default (SQLite)."""
+    return os.environ.get("DATABASE_URL") or get_settings().database_url
 
 
 # ---------------------------------------------------------------------------
@@ -469,7 +467,7 @@ async def main(study_dir_str: str) -> None:
         logger.critical("%s", exc)
         sys.exit(2)
 
-    engine = create_async_engine(db_url, echo=False)
+    engine = create_engine_for(db_url, echo=False)
     maker = async_sessionmaker(bind=engine, expire_on_commit=False, class_=AsyncSession)
 
     try:
@@ -487,7 +485,7 @@ async def main(study_dir_str: str) -> None:
     # abort the pipeline; the ingested data is preserved and the error is
     # logged so operators can re-run QA manually if needed.
     logger.info("=== Running background QA validation pipeline ===")
-    engine_qc = create_async_engine(db_url, echo=False)
+    engine_qc = create_engine_for(db_url, echo=False)
     maker_qc = async_sessionmaker(bind=engine_qc, expire_on_commit=False, class_=AsyncSession)
     qc_all_ok = True
     try:
