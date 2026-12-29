@@ -13,7 +13,7 @@ graph LR
     end
 
     subgraph API Layer
-        F[FastAPI<br/>apps/api/main.py]
+        F[FastAPI<br/>apps/api/main.py + routers/]
         S[Schemas<br/>apps/api/schemas.py]
         M[ORM Models<br/>apps/api/models.py]
     end

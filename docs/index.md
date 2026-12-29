@@ -91,7 +91,9 @@ For a deeper dive, see the [Platform Architecture](architecture.md) page.
 platform-dev/
 ├── apps/
 │   ├── api/          # FastAPI backend (Python)
-│   │   ├── main.py
+│   │   ├── main.py      # app set-up
+│   │   ├── routers/     # endpoints, one module per area
+│   │   ├── deps.py      # pagination, admin check
 │   │   ├── models.py    # SQLAlchemy ORM models
 │   │   ├── schemas.py   # Pydantic response/request schemas
 │   │   └── scripts/     # CLI ingestion helpers

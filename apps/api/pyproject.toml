@@ -35,7 +35,7 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 # The API is a set of top-level modules (main.py, models.py, ...), not a package.
-only-include = ["*.py", "scripts", "templates"]
+only-include = ["*.py", "routers", "scripts", "templates"]
 exclude = ["tests"]
 
 [tool.ruff]
