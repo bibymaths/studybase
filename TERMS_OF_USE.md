@@ -1,7 +1,15 @@
 # Terms of Use
 
-**Platform:** BioMedPlatform  
-**Effective Date:** 2026-03-25  
+> **Template.** These terms are a starting point for a deployment of this
+> platform. Replace every bracketed field (`[OPERATOR]`, `[CONTACT]`,
+> `[EFFECTIVE DATE]`, `[JURISDICTION]`) and adapt the text to your data and
+> users. **This is not legal advice:** have the terms reviewed by your
+> institution's legal or data-protection office before you publish them.
+
+**Platform:** Studybase  
+**Operator:** [OPERATOR]  
+**Contact:** [CONTACT]  
+**Effective Date:** [EFFECTIVE DATE]  
 **Version:** 1.0
 
 ---
@@ -29,11 +37,11 @@ data.
 
 **2.3 No Transfer of Ownership.**  
 Uploading data to this platform does not transfer ownership of that data to
-the platform operators. You retain all rights in the data you upload, subject
+[OPERATOR]. You retain all rights in the data you upload, subject
 to the licences you grant by submitting it.
 
 **2.4 Platform Licence to Data.**  
-By submitting data you grant the platform operators a limited, non-exclusive,
+By submitting data you grant [OPERATOR] a limited, non-exclusive,
 worldwide licence to store, index, display, and serve your data solely for
 the purpose of operating the platform and making it available to other
 authorised users in accordance with your chosen sharing settings.
@@ -84,7 +92,8 @@ data conforms to the published schema specifications before submission.
 
 **4.2 Schema Documentation.**  
 Current schema specifications are documented in `docs/data-ingestion.md` and
-in the `apps/api/manifest_schema.py` source file. You are responsible for
+published as JSON Schema (`docs/study_manifest.schema.json`, and
+`GET /manifest/schema` on a running server). You are responsible for
 reviewing and following the latest schema requirements.
 
 **4.3 Curator Review.**  
@@ -114,11 +123,11 @@ You agree not to:
 ## 6. Disclaimer of Warranties and Limitation of Liability
 
 THE PLATFORM IS PROVIDED "AS IS" AND "AS AVAILABLE" WITHOUT WARRANTY OF ANY
-KIND. TO THE FULLEST EXTENT PERMITTED BY LAW, THE PLATFORM OPERATORS
+KIND. TO THE FULLEST EXTENT PERMITTED BY LAW, [OPERATOR]
 EXPRESSLY DISCLAIM ALL WARRANTIES, EXPRESS OR IMPLIED, INCLUDING WARRANTIES
 OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND NON-INFRINGEMENT.
 
-THE PLATFORM OPERATORS SHALL NOT BE LIABLE FOR:
+[OPERATOR] SHALL NOT BE LIABLE FOR:
 
 - Any loss, corruption, or unintended disclosure of data;
 - Any scientific conclusions, clinical interpretations, or research outcomes
@@ -133,7 +142,7 @@ before relying on them for any scientific, clinical, or commercial purpose.
 
 ## 7. Changes to These Terms
 
-The platform operators reserve the right to modify these Terms of Use at any
+[OPERATOR] reserve the right to modify these Terms of Use at any
 time. Continued use of the platform after the effective date of any revision
 constitutes acceptance of the revised terms.
 
@@ -141,14 +150,13 @@ constitutes acceptance of the revised terms.
 
 ## 8. Governing Law
 
-These Terms of Use shall be governed by and construed in accordance with
-applicable law. Any disputes shall be resolved in accordance with the
-platform operators' institutional dispute-resolution procedures.
+These Terms of Use shall be governed by and construed in accordance with the
+law of [JURISDICTION]. Any disputes shall be resolved in accordance with the
+dispute-resolution procedures of [OPERATOR].
 
 ---
 
 ## 9. Contact
 
 For questions about these Terms of Use, data governance, or to report a
-compliance concern, please open an issue in the project repository or contact
-the platform maintainers directly.
+compliance concern, contact [OPERATOR] at [CONTACT].

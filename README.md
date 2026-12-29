@@ -1,6 +1,34 @@
 # Studybase
 
-A production-style scientific data platform for multi-omics research data management, including RNA-seq, PTM/proteomics, and time-series studies.
+A data-catalogue template for multi-omics research data: studies, datasets,
+samples, features and measurements with validated manifests, versions, QC,
+curation, audit, search and export. Data types come from packs (RNA-seq, PTM,
+time series, proteomics, metabolomics, lipidomics, single-cell RNA-seq,
+variants, epigenomics, DNA methylation, microbiome, or your own).
+
+It runs on SQLite with local files and needs no Docker or root; PostgreSQL and
+Docker Compose are optional.
+
+## Use this template
+
+1. On GitHub, **Use this template → Create a new repository**, then clone it.
+2. Give it your project's name (it rewrites the template's names, licence
+   holder, contact and packs, and removes the template-only files):
+
+   ```bash
+   python scripts/init_project.py --name "Acme Omics" --slug acme-omics \
+       --author "Ada Lovelace" --email ada@acme.example --repository acme/acme-omics \
+       --packs all            # or e.g. rnaseq,timeseries, or none
+   git diff                   # review, then commit
+   ```
+
+   `--dry-run` shows what would change. See `python scripts/init_project.py --help`.
+3. Fill in the bracketed fields of `TERMS_OF_USE.md`, and your links in
+   `apps/web/src/project.config.ts`.
+4. Run it: see [docs/deployment.md](docs/deployment.md) (with or without Docker)
+   and [docs/packs.md](docs/packs.md) (switching packs on, writing your own).
+
+Licence: MIT ([LICENSE](LICENSE)); see also the [scientific disclaimer](DISCLAIMER.md).
 
 ## Architecture Overview
 
