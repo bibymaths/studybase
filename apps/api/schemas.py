@@ -11,7 +11,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class AuditLog(BaseModel):
@@ -202,11 +202,12 @@ class TimepointTrajectory(BaseModel):
     """Expression summary for a single timepoint within one feature-dataset pair.
 
     ``mean_value`` is the arithmetic mean of all sample values at this timepoint.
-    ``normalized_value`` is ``mean_value`` divided by the control timepoint mean
-    (the first chronological timepoint in the dataset).  Both fields are ``None``
-    when there are no measurements at this timepoint. ``normalized_value`` may
-    also be ``None`` when the control timepoint mean is missing or zero, even if
-    ``mean_value`` is present.
+    ``normalized_value`` compares it with the baseline timepoint's mean, as the
+    dataset's ``normalization`` says: their ratio on a linear scale, their
+    difference on a log scale.  Both are ``None`` when there are no
+    measurements at this timepoint; ``normalized_value`` is also ``None`` when
+    there is no usable baseline (``normalization.reason`` says why).
+    ``is_control`` marks the baseline timepoint.
     """
 
     timepoint_id: int
@@ -221,6 +222,19 @@ class TimepointTrajectory(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class TrajectoryNormalization(BaseModel):
+    """How the trajectory of one dataset was normalized."""
+
+    baseline: str = Field(description="first_timepoint, none, or a timepoint label")
+    scale: str = Field(description="linear (ratio to the baseline) or log (difference)")
+    source: str = Field(
+        description="Where the scale came from: query, pack (the measurement type's "
+        "pack), or default (linear)"
+    )
+    baseline_timepoint_id: int | None = None
+    reason: str | None = Field(None, description="Why normalized values are null, when they are")
+
+
 class DatasetTrajectory(BaseModel):
     """Expression trajectory of a single feature across all timepoints in one dataset."""
 
@@ -231,6 +245,7 @@ class DatasetTrajectory(BaseModel):
     feature_id: int
     feature_name: str
     feature_type: str
+    normalization: TrajectoryNormalization
     trajectory: list[TimepointTrajectory]
 
     model_config = {"from_attributes": True}

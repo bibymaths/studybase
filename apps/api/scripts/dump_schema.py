@@ -5,7 +5,7 @@ Write packages/db/schema.sql: the PostgreSQL DDL of all migrations.
     python scripts/dump_schema.py --check   # exit 1 if schema.sql is out of date
 
 schema.sql is for reading and review only; databases are built with
-``python db_migrate.py upgrade head``.  The output comes from Alembic's offline
+``python db_migrate.py``.  The output comes from Alembic's offline
 mode, so no database is needed.
 """
 
@@ -29,18 +29,19 @@ HEADER = """\
 -- GENERATED FILE: do not edit.
 --
 -- The PostgreSQL schema produced by the Alembic migrations in
--- apps/api/alembic/versions.  Regenerate with:
+-- apps/api/alembic/versions and apps/api/packs/*/migrations (all packs on).  Regenerate with:
 --     python apps/api/scripts/dump_schema.py
--- Build a database with:  python apps/api/db_migrate.py upgrade head
+-- Build a database with:  python apps/api/db_migrate.py
 
 """
 
 
 def render() -> str:
     buffer = io.StringIO()
+    # The schema with every available pack, whatever PACKS says.
     cfg = alembic_config("postgresql+asyncpg://offline/schema")
     cfg.output_buffer = buffer
-    command.upgrade(cfg, "head", sql=True)
+    command.upgrade(cfg, "heads", sql=True)
     body = "\n".join(line.rstrip() for line in buffer.getvalue().splitlines())
     return HEADER + body.strip() + "\n"
 

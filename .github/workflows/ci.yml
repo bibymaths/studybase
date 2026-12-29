@@ -65,6 +65,22 @@ jobs:
       - run: uv sync --frozen --extra dev --extra postgres --python ${{ matrix.python }}
       - run: uv run pytest -q
 
+  api-core-only:
+    name: API – core alone (PACKS=none)
+    runs-on: ubuntu-latest
+    env:
+      PACKS: none
+    defaults:
+      run:
+        working-directory: apps/api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.14.0"
+      - run: uv sync --frozen --extra dev --python 3.12
+      - run: uv run pytest -q
+
   web:
     name: Web – lint, types, build
     runs-on: ubuntu-latest

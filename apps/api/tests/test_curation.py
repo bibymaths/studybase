@@ -387,3 +387,35 @@ async def test_patch_ontology_persists(client: AsyncClient, db_session: AsyncSes
     assert row is not None
     assert row["ontology"]["ncbi_taxon_id"] == 9606
     assert row["ontology"]["tissue"] == "lung"
+
+
+# ---------------------------------------------------------------------------
+# Completeness counts the manifest's ontology keys too
+# ---------------------------------------------------------------------------
+
+
+def test_completeness_counts_manifest_keys():
+    """An ingested study stores disease_mondo / tissue_bto / cell_type_cl."""
+    from routers.curation import _ontology_completeness
+
+    manifest_style = {
+        "ncbi_taxon_id": 9606,
+        "disease_mondo": "MONDO:0005148",
+        "tissue_bto": "BTO:0000759",
+        "cell_type_cl": "CL:0000236",
+    }
+    assert _ontology_completeness(manifest_style) == 1.0
+    assert _ontology_completeness({"ncbi_taxon_id": 9606, "tissue_bto": "BTO:0000759"}) == 0.5
+
+
+def test_completeness_counts_each_concept_once():
+    from routers.curation import _ontology_completeness
+
+    both = {"ncbi_taxon_id": 9606, "disease": "T2D", "disease_mondo": "MONDO:0005148"}
+    assert _ontology_completeness(both) == 0.5
+
+
+def test_completeness_ignores_null_values():
+    from routers.curation import _ontology_completeness
+
+    assert _ontology_completeness({"ncbi_taxon_id": 9606, "tissue_bto": None}) == 0.25

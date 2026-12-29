@@ -129,11 +129,35 @@ Each entry in the `datasets` array describes one dataset:
 
 #### Modality-specific requirements
 
-| Modality | Required fields |
-|---|---|
-| `rna_seq` | `accessions.geo` or `accessions.sra` in the study block |
-| `ptm` | `accessions.pride` or `accessions.proteome_exchange` in the study block |
-| `time_series` | `time_unit` in the dataset block |
+The modalities, and the rules that come with them, are those of the
+[packs](packs.md) switched on. The core accepts `generic` datasets (features of
+type `custom`) with no further rules. The built-in packs add:
+
+| Pack | Modality | Required (one of) | Accession keys | Ontology keys | Value types (trajectory scale) |
+|---|---|---|---|---|---|
+| core | `generic` | none | | `ncbi_taxon_id` (required), `tissue_bto`, `disease_mondo` | |
+| `epigenomics` | `epigenomics` | `accessions.geo` or `accessions.sra` or `accessions.encode` | `geo`, `sra`, `encode` | `genome_assembly` | `peak_signal` linear, `peak_count` linear, `peak_log2_fold_enrichment` log |
+| `lipidomics` | `lipidomics` | `accessions.metabolights` or `accessions.metabolomics_workbench` | `metabolights`, `metabolomics_workbench` |  | `lipid_intensity` linear, `lipid_concentration` linear, `lipid_log2_intensity` log |
+| `metabolomics` | `metabolomics` | `accessions.metabolights` or `accessions.metabolomics_workbench` | `metabolights`, `metabolomics_workbench` |  | `metabolite_intensity` linear, `metabolite_concentration` linear, `metabolite_log2_intensity` log |
+| `methylation` | `methylation` | `accessions.geo` or `accessions.arrayexpress` or `accessions.ega` | `geo`, `arrayexpress`, `ega` | `genome_assembly` | `methylation_beta` linear, `methylation_m_value` log |
+| `microbiome` | `microbiome` | `accessions.sra` or `accessions.bioproject` or `accessions.mgnify` | `sra`, `bioproject`, `mgnify` | `environment_envo` | `taxon_count` linear, `taxon_relative_abundance` linear, `taxon_clr` log |
+| `proteomics` | `proteomics` | `accessions.pride` or `accessions.proteome_exchange` or `accessions.massive` or `accessions.jpost` | `pride`, `proteome_exchange`, `massive`, `jpost` |  | `protein_intensity` linear, `protein_lfq` linear, `protein_log2_intensity` log, `protein_tmt_log2_ratio` log |
+| `ptm` | `ptm` | `accessions.pride` or `accessions.proteome_exchange` | `pride`, `proteome_exchange` | `mod_unimod` | `ptm` linear, `ptm_intensity` linear, `ptm_log2_ratio` log |
+| `rnaseq` | `rna_seq` | `accessions.geo` or `accessions.sra` | `geo`, `sra` |  | `rna_count` linear, `rna_tpm` linear, `rna_log2_cpm` log, `rna_log2_fold_change` log |
+| `scrnaseq` | `scrna_seq` | `accessions.geo` or `accessions.sra` or `accessions.arrayexpress` | `geo`, `sra`, `arrayexpress` | `cell_type_cl` | `scrna_count` linear, `scrna_log1p_normalized` log |
+| `timeseries` | `time_series` | `time_unit` in the dataset block |  |  |  |
+| `variants` | `variants` | `accessions.dbgap` or `accessions.ega` or `accessions.bioproject` or `accessions.sra` | `ega`, `bioproject`, `sra`, `dbgap` | `genome_assembly` | `variant_dosage` linear, `variant_allele_frequency` linear |
+
+Other keys in `ontology` and `accessions` are kept as given (they are not
+checked, and not dropped).
+
+#### Checking a manifest before uploading
+
+The manifest is published as JSON Schema: `docs/study_manifest.schema.json`
+covers every available pack, and a running API serves the schema for the packs
+switched on at `GET /manifest/schema`. Any JSON Schema validator can check a
+manifest with it; the cross-field rules above (which accession a modality
+needs) are checked by the API at ingest.
 
 !!! tip
     Validation is enforced by `apps/api/manifest_schema.py`. Run it locally before submitting:
@@ -143,7 +167,7 @@ Each entry in the `datasets` array describes one dataset:
     sys.path.insert(0, 'apps/api')
     from manifest_schema import StudyManifest
     data = json.load(open('my_manifest.json'))
-    StudyManifest(**data)
+    StudyManifest.model_validate(data)
     print('Manifest is valid ✓')
     "
     ```
@@ -210,7 +234,7 @@ curl -X PATCH \
   http://localhost:8000/admin/studies/1/ontology
 ```
 
-Ontology completeness is scored on the presence of four keys: `ncbi_taxon_id`, `disease`, `tissue`, and `cell_type`. The score (0.0–1.0) is returned in the `StudyCurationRow.ontology_completeness` field.
+Ontology completeness is the fraction of four concepts that have a non-null value: taxon (`ncbi_taxon_id`), disease (`disease_mondo` or `disease`), tissue (`tissue_bto` or `tissue`) and cell type (`cell_type_cl` or `cell_type`). The score (0.0–1.0) is returned in the `StudyCurationRow.ontology_completeness` field.
 
 ---
 

@@ -8,6 +8,7 @@ from collections.abc import AsyncGenerator
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import MetaData
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -47,8 +48,15 @@ async def engine():
         eng = create_engine_for(TEST_DATABASE_URL, echo=False)
     async with eng.begin() as conn:
         if not IS_SQLITE:
-            # A real server keeps tables between runs: start from empty.
-            await conn.run_sync(Base.metadata.drop_all)
+            # A real server keeps tables between runs: start from empty.  Drop
+            # what the database holds, not only what these models know (a run
+            # with other packs may have left pack tables that reference ours).
+            def _drop_everything(sync_conn):
+                existing = MetaData()
+                existing.reflect(sync_conn)
+                existing.drop_all(sync_conn)
+
+            await conn.run_sync(_drop_everything)
         await conn.run_sync(Base.metadata.create_all)
     yield eng
     await eng.dispose()

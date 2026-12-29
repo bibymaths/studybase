@@ -5,7 +5,7 @@ Copy, rename, and adapt these templates to add new modalities, entities,
 or endpoints without breaking existing structure.
 
 =============================================================================
-TEMPLATE 1: New API route (add to main.py or a separate router module)
+TEMPLATE 1: New API route (a module in routers/, included in main.py)
 =============================================================================
 
 from fastapi import APIRouter, Depends, Query
@@ -17,7 +17,7 @@ from typing import Any, Dict, Optional
 import models
 import schemas
 from database import get_session
-from main import get_paginated_query
+from deps import get_paginated_query
 
 router = APIRouter(prefix="/my_entity", tags=["my_entity"])
 

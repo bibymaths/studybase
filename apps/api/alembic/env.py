@@ -36,7 +36,7 @@ def _configure(**kwargs) -> None:
 
 
 def run_migrations_offline() -> None:
-    """Emit SQL instead of running it (``alembic upgrade head --sql``)."""
+    """Emit SQL instead of running it (``alembic upgrade heads --sql``)."""
     _configure(url=_url(), literal_binds=True, dialect_opts={"paramstyle": "named"})
     with context.begin_transaction():
         context.run_migrations()

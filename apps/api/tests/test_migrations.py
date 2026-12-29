@@ -1,7 +1,7 @@
 """
 One schema source: the models, with Alembic migrations (#35).
 
-* ``alembic upgrade head`` builds exactly the schema the models describe.
+* migrating the core and the enabled packs builds exactly the schema the models describe.
 * Migrations go down and up again.
 * ``packages/db/schema.sql`` is generated from the migrations, not edited.
 
@@ -70,6 +70,13 @@ async def _tables(url: str) -> set[str]:
         await engine.dispose()
 
 
+def _upgrade(url: str) -> None:
+    """Migrate the core and the enabled packs, as the API does at start-up."""
+    import db_migrate
+
+    db_migrate.upgrade_head(url)
+
+
 def _alembic(url: str, *args: str) -> None:
     import db_migrate
 
@@ -77,7 +84,7 @@ def _alembic(url: str, *args: str) -> None:
 
 
 async def test_upgrade_head_matches_models(migration_url):
-    _alembic(migration_url, "upgrade", "head")
+    _upgrade(migration_url)
     try:
         assert await _diffs(migration_url) == []
     finally:
@@ -85,10 +92,10 @@ async def test_upgrade_head_matches_models(migration_url):
 
 
 async def test_downgrade_then_upgrade(migration_url):
-    _alembic(migration_url, "upgrade", "head")
+    _upgrade(migration_url)
     _alembic(migration_url, "downgrade", "base")
     assert await _tables(migration_url) <= {"alembic_version"}
-    _alembic(migration_url, "upgrade", "head")
+    _upgrade(migration_url)
     try:
         assert "studies" in await _tables(migration_url)
     finally:

@@ -38,6 +38,7 @@ if str(_API_DIR) not in sys.path:
     sys.path.insert(0, str(_API_DIR))
 
 import models  # noqa: E402 (needs the sys.path entry above)
+import packkit  # noqa: E402 (needs the sys.path entry above)
 from config import get_settings  # noqa: E402 (needs the sys.path entry above)
 from database import create_engine_for  # noqa: E402 (needs the sys.path entry above)
 from manifest_schema import StudyManifest  # noqa: E402 (needs the sys.path entry above)
@@ -398,12 +399,8 @@ async def _ingest_dataset(
 
 
 def _infer_feature_type(modality: str) -> str:
-    """Map dataset modality to the appropriate feature_type value."""
-    return {
-        "rna_seq": "gene",
-        "ptm": "ptm_site",
-        "time_series": "custom",
-    }.get(modality, "custom")
+    """The feature type the enabled pack for ``modality`` declares, else "custom"."""
+    return packkit.default_feature_type(modality) or "custom"
 
 
 # ---------------------------------------------------------------------------

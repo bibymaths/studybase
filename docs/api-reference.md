@@ -35,6 +35,8 @@ These Pydantic models define the *external* API contract (request bodies and res
 
 ::: schemas.TimepointTrajectory
 
+::: schemas.TrajectoryNormalization
+
 ::: schemas.DatasetTrajectory
 
 ::: schemas.StudyTrajectory
@@ -69,17 +71,17 @@ These classes are the schema; the Alembic migrations build it and `packages/db/s
 
 ::: models.File
 
-::: models.GeneFeature
+::: packs.rnaseq.models.GeneFeature
 
-::: models.ExpressionMeasurement
+::: packs.rnaseq.models.ExpressionMeasurement
 
-::: models.Protein
+::: packs.ptm.models.Protein
 
-::: models.Peptide
+::: packs.ptm.models.Peptide
 
-::: models.PtmSite
+::: packs.ptm.models.PtmSite
 
-::: models.PtmMeasurement
+::: packs.ptm.models.PtmMeasurement
 
 ---
 
@@ -171,10 +173,28 @@ Add the following HTML block to any Markdown page to render an interactive Swagg
 | `GET` | `/datasets/{id}` | Get dataset detail including QC metrics |
 | `POST` | `/datasets/{id}/new-version` | Create a new dataset version (archives previous) |
 | `GET` | `/datasets/{id}/matrix` | Paginated expression matrix (feature-major order) |
-| `GET` | `/features/trajectory` | Cross-study control-normalized expression trajectory |
+| `GET` | `/features/trajectory` | Cross-study trajectory of a feature, normalized to a baseline (see below) |
+| `GET` | `/packs` | Data-type packs switched on |
+| `GET` | `/manifest/schema` | Study manifest as JSON Schema |
 | `GET` | `/admin/curation` | Curator dashboard — studies + datasets + ontology scores |
 | `PATCH` | `/admin/studies/{id}/ontology` | Update a study's ontology JSONB |
 | `GET` | `/audit-logs` | Paginated audit log |
+
+### Trajectory normalization
+
+`GET /features/trajectory?feature_name=TP53` averages the feature over the
+samples of each timepoint (`mean_value`) and compares each mean with a
+baseline (`normalized_value`):
+
+| Parameter | Values | Default |
+|---|---|---|
+| `baseline` | `first_timepoint`, `none`, or a timepoint label (a named condition, e.g. `ctrl`) | `first_timepoint` |
+| `scale` | `linear`: `mean / baseline`; `log` (values already on a log scale, e.g. log2 fold change): `mean - baseline` | the scale the measurement type's pack declares (e.g. `rna_tpm` linear, `rna_log2_fold_change` log), else `linear` |
+
+Each dataset carries a `normalization` object: `baseline`, `scale`, `source`
+(`query`, `pack` or `default`), `baseline_timepoint_id`, and `reason`. When
+the baseline is missing, has no values, or is zero on a linear scale,
+`normalized_value` is `null` and `reason` says why; it is never set to zero.
 
 !!! info "Admin endpoints"
     Every write (`DELETE /studies/{id}`, `DELETE /datasets/{id}`, `DELETE /measurements/{id}`, `POST /datasets/{id}/new-version`), all `/admin/*` endpoints and `GET /audit-logs` require `Authorization: Bearer <ADMIN_API_KEY>`, where `ADMIN_API_KEY` is set in the API's environment. The API answers `403` when no key is configured, `401` when no token is sent and `403` when the token is wrong. Each write adds an `audit_logs` row naming the user (`admin` for the shared key).

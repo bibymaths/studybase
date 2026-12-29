@@ -19,7 +19,7 @@ from alembic import op
 
 revision: str = "0001"
 down_revision: str | None = None
-branch_labels: str | Sequence[str] | None = None
+branch_labels: str | Sequence[str] | None = ("core",)
 depends_on: str | Sequence[str] | None = None
 
 
@@ -64,7 +64,6 @@ def upgrade() -> None:
         batch_op.create_index(
             "idx_audit_logs_table_record", ["table_name", "record_id"], unique=False
         )
-
     op.create_table(
         "ontology_terms",
         sa.Column(
@@ -196,7 +195,6 @@ def upgrade() -> None:
             unique=True,
             postgresql_where=sa.text("previous_version_id IS NOT NULL"),
         )
-
     op.create_table(
         "features",
         sa.Column(
@@ -228,7 +226,6 @@ def upgrade() -> None:
     with op.batch_alter_table("features", schema=None) as batch_op:
         batch_op.create_index("idx_features_dataset", ["dataset_id"], unique=False)
     op.create_index("idx_features_name_lower", "features", [sa.text("lower(name)")])
-
     op.create_table(
         "provenance",
         sa.Column(
@@ -280,30 +277,6 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id"),
     )
     op.create_table(
-        "gene_features",
-        sa.Column(
-            "feature_id", sa.BigInteger().with_variant(sa.Integer(), "sqlite"), nullable=False
-        ),
-        sa.Column("gene_symbol", sa.Text(), nullable=True),
-        sa.Column("gene_name", sa.Text(), nullable=True),
-        sa.Column("chromosome", sa.Text(), nullable=True),
-        sa.Column("start_position", sa.BigInteger(), nullable=True),
-        sa.Column("end_position", sa.BigInteger(), nullable=True),
-        sa.Column("strand", sa.Text(), nullable=True),
-        sa.ForeignKeyConstraint(["feature_id"], ["features.id"], ondelete="CASCADE"),
-        sa.PrimaryKeyConstraint("feature_id"),
-    )
-    op.create_table(
-        "proteins",
-        sa.Column(
-            "feature_id", sa.BigInteger().with_variant(sa.Integer(), "sqlite"), nullable=False
-        ),
-        sa.Column("accession", sa.Text(), nullable=True),
-        sa.Column("description", sa.Text(), nullable=True),
-        sa.ForeignKeyConstraint(["feature_id"], ["features.id"], ondelete="CASCADE"),
-        sa.PrimaryKeyConstraint("feature_id"),
-    )
-    op.create_table(
         "samples",
         sa.Column(
             "id",
@@ -341,7 +314,6 @@ def upgrade() -> None:
     )
     with op.batch_alter_table("samples", schema=None) as batch_op:
         batch_op.create_index("idx_samples_dataset", ["dataset_id"], unique=False)
-
     op.create_table(
         "assays",
         sa.Column(
@@ -360,31 +332,6 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(["sample_id"], ["samples.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
     )
-    op.create_table(
-        "expression_measurements",
-        sa.Column(
-            "id",
-            sa.BigInteger().with_variant(sa.Integer(), "sqlite"),
-            autoincrement=True,
-            nullable=False,
-        ),
-        sa.Column(
-            "sample_id", sa.BigInteger().with_variant(sa.Integer(), "sqlite"), nullable=False
-        ),
-        sa.Column(
-            "gene_feature_id", sa.BigInteger().with_variant(sa.Integer(), "sqlite"), nullable=False
-        ),
-        sa.Column("count_value", sa.Double(), nullable=True),
-        sa.Column("tpm_value", sa.Double(), nullable=True),
-        sa.ForeignKeyConstraint(
-            ["gene_feature_id"], ["gene_features.feature_id"], ondelete="CASCADE"
-        ),
-        sa.ForeignKeyConstraint(["sample_id"], ["samples.id"], ondelete="CASCADE"),
-        sa.PrimaryKeyConstraint("id"),
-    )
-    with op.batch_alter_table("expression_measurements", schema=None) as batch_op:
-        batch_op.create_index("idx_expression_measurements_gene", ["gene_feature_id"], unique=False)
-
     op.create_table(
         "files",
         sa.Column(
@@ -448,133 +395,37 @@ def upgrade() -> None:
     with op.batch_alter_table("measurements", schema=None) as batch_op:
         batch_op.create_index("idx_measurements_feature", ["feature_id"], unique=False)
         batch_op.create_index("idx_measurements_sample", ["sample_id"], unique=False)
-
-    op.create_table(
-        "peptides",
-        sa.Column(
-            "feature_id", sa.BigInteger().with_variant(sa.Integer(), "sqlite"), nullable=False
-        ),
-        sa.Column(
-            "protein_feature_id",
-            sa.BigInteger().with_variant(sa.Integer(), "sqlite"),
-            nullable=True,
-        ),
-        sa.Column("sequence", sa.Text(), nullable=False),
-        sa.Column("start_position", sa.Integer(), nullable=True),
-        sa.Column("end_position", sa.Integer(), nullable=True),
-        sa.ForeignKeyConstraint(["feature_id"], ["features.id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(
-            ["protein_feature_id"], ["proteins.feature_id"], ondelete="CASCADE"
-        ),
-        sa.PrimaryKeyConstraint("feature_id"),
-    )
-    op.create_table(
-        "transcript_features",
-        sa.Column(
-            "feature_id", sa.BigInteger().with_variant(sa.Integer(), "sqlite"), nullable=False
-        ),
-        sa.Column(
-            "gene_feature_id", sa.BigInteger().with_variant(sa.Integer(), "sqlite"), nullable=True
-        ),
-        sa.Column("transcript_id", sa.Text(), nullable=True),
-        sa.Column("transcript_name", sa.Text(), nullable=True),
-        sa.Column("isoform", sa.Text(), nullable=True),
-        sa.ForeignKeyConstraint(["feature_id"], ["features.id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(
-            ["gene_feature_id"], ["gene_features.feature_id"], ondelete="CASCADE"
-        ),
-        sa.PrimaryKeyConstraint("feature_id"),
-    )
-    op.create_table(
-        "ptm_sites",
-        sa.Column(
-            "feature_id", sa.BigInteger().with_variant(sa.Integer(), "sqlite"), nullable=False
-        ),
-        sa.Column(
-            "peptide_feature_id",
-            sa.BigInteger().with_variant(sa.Integer(), "sqlite"),
-            nullable=True,
-        ),
-        sa.Column("site_position", sa.Integer(), nullable=False),
-        sa.Column("modification", sa.Text(), nullable=False),
-        sa.ForeignKeyConstraint(["feature_id"], ["features.id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(
-            ["peptide_feature_id"], ["peptides.feature_id"], ondelete="CASCADE"
-        ),
-        sa.PrimaryKeyConstraint("feature_id"),
-    )
-    op.create_table(
-        "ptm_measurements",
-        sa.Column(
-            "id",
-            sa.BigInteger().with_variant(sa.Integer(), "sqlite"),
-            autoincrement=True,
-            nullable=False,
-        ),
-        sa.Column(
-            "sample_id", sa.BigInteger().with_variant(sa.Integer(), "sqlite"), nullable=False
-        ),
-        sa.Column(
-            "ptm_feature_id", sa.BigInteger().with_variant(sa.Integer(), "sqlite"), nullable=False
-        ),
-        sa.Column("intensity", sa.Double(), nullable=False),
-        sa.Column("log2ratio", sa.Double(), nullable=True),
-        sa.ForeignKeyConstraint(["ptm_feature_id"], ["ptm_sites.feature_id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(["sample_id"], ["samples.id"], ondelete="CASCADE"),
-        sa.PrimaryKeyConstraint("id"),
-    )
-    with op.batch_alter_table("ptm_measurements", schema=None) as batch_op:
-        batch_op.create_index("idx_ptm_measurements_ptm", ["ptm_feature_id"], unique=False)
-
     _raw_ddl_up()
 
 
 def downgrade() -> None:
     _raw_ddl_down()
-    with op.batch_alter_table("ptm_measurements", schema=None) as batch_op:
-        batch_op.drop_index("idx_ptm_measurements_ptm")
-
-    op.drop_table("ptm_measurements")
-    op.drop_table("ptm_sites")
-    op.drop_table("transcript_features")
-    op.drop_table("peptides")
     with op.batch_alter_table("measurements", schema=None) as batch_op:
         batch_op.drop_index("idx_measurements_sample")
         batch_op.drop_index("idx_measurements_feature")
-
     op.drop_table("measurements")
     op.drop_table("files")
-    with op.batch_alter_table("expression_measurements", schema=None) as batch_op:
-        batch_op.drop_index("idx_expression_measurements_gene")
-
-    op.drop_table("expression_measurements")
     op.drop_table("assays")
     with op.batch_alter_table("samples", schema=None) as batch_op:
         batch_op.drop_index("idx_samples_dataset")
-
     op.drop_table("samples")
-    op.drop_table("proteins")
-    op.drop_table("gene_features")
     op.drop_table("timepoints")
     op.drop_table("provenance")
     op.drop_index("idx_features_name_lower", table_name="features")
     with op.batch_alter_table("features", schema=None) as batch_op:
         batch_op.drop_index("idx_features_dataset")
-
     op.drop_table("features")
     with op.batch_alter_table("datasets", schema=None) as batch_op:
         batch_op.drop_index(
             "idx_datasets_unique_previous_version",
             postgresql_where=sa.text("previous_version_id IS NOT NULL"),
         )
-
     op.drop_table("datasets")
     op.drop_table("annotations")
     op.drop_table("studies")
     op.drop_table("ontology_terms")
     with op.batch_alter_table("audit_logs", schema=None) as batch_op:
         batch_op.drop_index("idx_audit_logs_table_record")
-
     op.drop_table("audit_logs")
 
 
