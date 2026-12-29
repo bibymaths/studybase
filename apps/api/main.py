@@ -14,6 +14,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 import db_migrate
+import packkit
 from deps import ADMIN_USER, get_paginated_query, require_admin_key
 from routers import (
     audit_logs,
@@ -22,6 +23,7 @@ from routers import (
     files,
     health,
     matrix,
+    packs,
     records,
     search,
     studies,
@@ -57,5 +59,10 @@ for _module in (
     trajectory,
     curation,
     audit_logs,
+    packs,
 ):
     app.include_router(_module.router)
+
+# Routers contributed by the enabled packs.
+for _pack_router in packkit.routers():
+    app.include_router(_pack_router)

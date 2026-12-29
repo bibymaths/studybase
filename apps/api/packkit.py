@@ -1,0 +1,182 @@
+"""
+Data-type packs.
+
+The core of the catalogue knows studies, datasets, timepoints, samples,
+features, measurements and files.  A *pack* adds a data type:
+
+* ``modalities``: the dataset modalities it owns, each with the feature type
+  that ingest uses by default (``rna_seq`` -> ``gene``);
+* ``feature_types``: the feature types it adds;
+* ``models``: a module that defines its tables on ``database.Base``;
+* ``migrations``: a directory of Alembic migrations for those tables, on a
+  branch of its own that depends on the core baseline;
+* ``router``: an optional ``module:attribute`` with an ``APIRouter``;
+* ``web_view``: an optional name of a view the web app renders for it;
+* ``seed``: an optional ``module:function`` (``async def seed(session)``)
+  that inserts example data.
+
+Packs are found in the ``packs`` directory (the built-in ones) and in the
+``studybase.packs`` entry-point group (installed packages).  ``PACKS`` in
+.env chooses which are switched on: ``all`` (default), ``none``, or a
+comma-separated list of names.  See docs/packs.md.
+"""
+
+from __future__ import annotations
+
+import importlib
+import pkgutil
+from dataclasses import dataclass, field
+from functools import cache
+from importlib import metadata
+from pathlib import Path
+from typing import Any
+
+ENTRY_POINT_GROUP = "studybase.packs"
+PACKS_DIR = Path(__file__).resolve().parent / "packs"
+
+#: Feature type the core always accepts.
+CORE_FEATURE_TYPES = frozenset({"custom"})
+
+
+@dataclass(frozen=True)
+class Modality:
+    """A dataset modality and the feature type ingest uses for it by default."""
+
+    feature_type: str
+
+
+@dataclass(frozen=True)
+class Pack:
+    name: str
+    title: str
+    modalities: dict[str, Modality] = field(default_factory=dict)
+    feature_types: frozenset[str] = frozenset()
+    models: str | None = None
+    migrations: Path | None = None
+    router: str | None = None
+    web_view: str | None = None
+    seed: str | None = None
+    description: str = ""
+
+    def tables(self) -> list[str]:
+        """Names of the tables this pack defines (imports its models)."""
+        if not self.models:
+            return []
+        from database import Base
+
+        module = importlib.import_module(self.models)
+        return sorted(
+            t.name for t in Base.metadata.sorted_tables if _table_module(t) == module.__name__
+        )
+
+    def describe(self) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "title": self.title,
+            "description": self.description,
+            "modalities": {k: {"feature_type": v.feature_type} for k, v in self.modalities.items()},
+            "feature_types": sorted(self.feature_types),
+            "tables": self.tables(),
+            "router": self.router is not None,
+            "web_view": self.web_view,
+        }
+
+
+def _table_module(table) -> str | None:
+    return table.info.get("pack_module")
+
+
+def _resolve(ref: str):
+    module, _, attr = ref.partition(":")
+    obj = importlib.import_module(module)
+    return getattr(obj, attr) if attr else obj
+
+
+@cache
+def available_packs() -> dict[str, Pack]:
+    """Every pack that can be switched on, by name."""
+    found: dict[str, Pack] = {}
+    for info in pkgutil.iter_modules([str(PACKS_DIR)]):
+        if info.ispkg:
+            pack = importlib.import_module(f"packs.{info.name}").PACK
+            found[pack.name] = pack
+    for ep in metadata.entry_points(group=ENTRY_POINT_GROUP):
+        pack = ep.load()
+        if pack.name in found:
+            raise ValueError(f"pack {pack.name!r} is defined twice ({ep.value})")
+        found[pack.name] = pack
+    return found
+
+
+def select(setting: str) -> list[Pack]:
+    """The packs a PACKS setting names, in a stable order."""
+    known = available_packs()
+    value = (setting or "").strip().lower()
+    if value in {"", "none"}:
+        return []
+    if value == "all":
+        return [known[name] for name in sorted(known)]
+    names = [n.strip() for n in value.split(",") if n.strip()]
+    unknown = [n for n in names if n not in known]
+    if unknown:
+        raise ValueError(
+            f"unknown pack(s) in PACKS: {', '.join(unknown)}; available: {', '.join(sorted(known))}"
+        )
+    return [known[name] for name in sorted(set(names))]
+
+
+def enabled() -> list[Pack]:
+    """The packs switched on by the PACKS setting."""
+    from config import get_settings
+
+    return select(get_settings().packs)
+
+
+def default_feature_type(modality: str, packs: list[Pack] | None = None) -> str | None:
+    for pack in enabled() if packs is None else packs:
+        if modality in pack.modalities:
+            return pack.modalities[modality].feature_type
+    return None
+
+
+def modalities(packs: list[Pack] | None = None) -> set[str]:
+    return {m for p in (enabled() if packs is None else packs) for m in p.modalities}
+
+
+def feature_types(packs: list[Pack] | None = None) -> set[str]:
+    types = set(CORE_FEATURE_TYPES)
+    for pack in enabled() if packs is None else packs:
+        types |= pack.feature_types
+    return types
+
+
+_loaded = False
+
+
+def load_models() -> None:
+    """Import the models of the enabled packs, so their tables join the metadata."""
+    global _loaded
+    if _loaded:
+        return
+    _loaded = True
+    from database import Base
+
+    for pack in enabled():
+        if not pack.models:
+            continue
+        before = set(Base.metadata.tables)
+        importlib.import_module(pack.models)
+        for name in set(Base.metadata.tables) - before:
+            Base.metadata.tables[name].info["pack_module"] = pack.models
+
+
+def migration_dirs() -> list[Path]:
+    return [p.migrations for p in enabled() if p.migrations is not None]
+
+
+def routers() -> list[Any]:
+    return [_resolve(p.router) for p in enabled() if p.router]
+
+
+def seeders() -> list[tuple[str, Any]]:
+    return [(p.name, _resolve(p.seed)) for p in enabled() if p.seed]

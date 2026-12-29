@@ -19,9 +19,12 @@ class Settings(BaseSettings):
     #     postgresql+asyncpg://user:password@host:5432/dbname
     # A relative SQLite path is resolved from the working directory.
     database_url: str = "sqlite+aiosqlite:///./data/app.db"
-    # Run "alembic upgrade head" when the API starts.  Turn off when migrations
-    # are applied separately (python db_migrate.py upgrade head).
+    # Run "alembic upgrade heads" when the API starts.  Turn off when migrations
+    # are applied separately (python db_migrate.py upgrade heads).
     auto_migrate: bool = True
+    # Data-type packs to switch on: "all", "none", or a comma-separated list of
+    # names (rnaseq, ptm, timeseries, or your own; see docs/packs.md).
+    packs: str = "all"
     # Local directory for uploaded and derived files (the default storage).
     storage_dir: str = "./storage"
     # Secret token required for all /admin/* endpoints.  Set via ADMIN_API_KEY

@@ -1,9 +1,9 @@
 -- GENERATED FILE: do not edit.
 --
 -- The PostgreSQL schema produced by the Alembic migrations in
--- apps/api/alembic/versions.  Regenerate with:
+-- apps/api/alembic/versions and apps/api/packs/*/migrations (all packs on).  Regenerate with:
 --     python apps/api/scripts/dump_schema.py
--- Build a database with:  python apps/api/db_migrate.py upgrade head
+-- Build a database with:  python apps/api/db_migrate.py
 
 BEGIN;
 
@@ -127,26 +127,6 @@ CREATE TABLE timepoints (
     FOREIGN KEY(dataset_id) REFERENCES datasets (id) ON DELETE CASCADE
 );
 
-CREATE TABLE gene_features (
-    feature_id BIGINT NOT NULL,
-    gene_symbol TEXT,
-    gene_name TEXT,
-    chromosome TEXT,
-    start_position BIGINT,
-    end_position BIGINT,
-    strand TEXT,
-    PRIMARY KEY (feature_id),
-    FOREIGN KEY(feature_id) REFERENCES features (id) ON DELETE CASCADE
-);
-
-CREATE TABLE proteins (
-    feature_id BIGINT NOT NULL,
-    accession TEXT,
-    description TEXT,
-    PRIMARY KEY (feature_id),
-    FOREIGN KEY(feature_id) REFERENCES features (id) ON DELETE CASCADE
-);
-
 CREATE TABLE samples (
     id BIGSERIAL NOT NULL,
     dataset_id BIGINT,
@@ -174,19 +154,6 @@ CREATE TABLE assays (
     PRIMARY KEY (id),
     FOREIGN KEY(sample_id) REFERENCES samples (id) ON DELETE CASCADE
 );
-
-CREATE TABLE expression_measurements (
-    id BIGSERIAL NOT NULL,
-    sample_id BIGINT NOT NULL,
-    gene_feature_id BIGINT NOT NULL,
-    count_value DOUBLE PRECISION,
-    tpm_value DOUBLE PRECISION,
-    PRIMARY KEY (id),
-    FOREIGN KEY(gene_feature_id) REFERENCES gene_features (feature_id) ON DELETE CASCADE,
-    FOREIGN KEY(sample_id) REFERENCES samples (id) ON DELETE CASCADE
-);
-
-CREATE INDEX idx_expression_measurements_gene ON expression_measurements (gene_feature_id);
 
 CREATE TABLE files (
     id BIGSERIAL NOT NULL,
@@ -222,51 +189,6 @@ CREATE TABLE measurements (
 CREATE INDEX idx_measurements_feature ON measurements (feature_id);
 
 CREATE INDEX idx_measurements_sample ON measurements (sample_id);
-
-CREATE TABLE peptides (
-    feature_id BIGINT NOT NULL,
-    protein_feature_id BIGINT,
-    sequence TEXT NOT NULL,
-    start_position INTEGER,
-    end_position INTEGER,
-    PRIMARY KEY (feature_id),
-    FOREIGN KEY(feature_id) REFERENCES features (id) ON DELETE CASCADE,
-    FOREIGN KEY(protein_feature_id) REFERENCES proteins (feature_id) ON DELETE CASCADE
-);
-
-CREATE TABLE transcript_features (
-    feature_id BIGINT NOT NULL,
-    gene_feature_id BIGINT,
-    transcript_id TEXT,
-    transcript_name TEXT,
-    isoform TEXT,
-    PRIMARY KEY (feature_id),
-    FOREIGN KEY(feature_id) REFERENCES features (id) ON DELETE CASCADE,
-    FOREIGN KEY(gene_feature_id) REFERENCES gene_features (feature_id) ON DELETE CASCADE
-);
-
-CREATE TABLE ptm_sites (
-    feature_id BIGINT NOT NULL,
-    peptide_feature_id BIGINT,
-    site_position INTEGER NOT NULL,
-    modification TEXT NOT NULL,
-    PRIMARY KEY (feature_id),
-    FOREIGN KEY(feature_id) REFERENCES features (id) ON DELETE CASCADE,
-    FOREIGN KEY(peptide_feature_id) REFERENCES peptides (feature_id) ON DELETE CASCADE
-);
-
-CREATE TABLE ptm_measurements (
-    id BIGSERIAL NOT NULL,
-    sample_id BIGINT NOT NULL,
-    ptm_feature_id BIGINT NOT NULL,
-    intensity DOUBLE PRECISION NOT NULL,
-    log2ratio DOUBLE PRECISION,
-    PRIMARY KEY (id),
-    FOREIGN KEY(ptm_feature_id) REFERENCES ptm_sites (feature_id) ON DELETE CASCADE,
-    FOREIGN KEY(sample_id) REFERENCES samples (id) ON DELETE CASCADE
-);
-
-CREATE INDEX idx_ptm_measurements_ptm ON ptm_measurements (ptm_feature_id);
 
 CREATE INDEX IF NOT EXISTS idx_studies_fts ON studies USING GIN (search_vector);
 
@@ -352,5 +274,101 @@ CREATE TRIGGER trg_audit_datasets AFTER INSERT OR UPDATE OR DELETE ON datasets F
 CREATE TRIGGER trg_audit_measurements AFTER INSERT OR UPDATE OR DELETE ON measurements FOR EACH ROW EXECUTE FUNCTION audit_log_trigger_fn();
 
 INSERT INTO alembic_version (version_num) VALUES ('0001') RETURNING alembic_version.version_num;
+
+-- Running upgrade  -> rnaseq_0001
+
+CREATE TABLE gene_features (
+    feature_id BIGINT NOT NULL,
+    gene_symbol TEXT,
+    gene_name TEXT,
+    chromosome TEXT,
+    start_position BIGINT,
+    end_position BIGINT,
+    strand TEXT,
+    PRIMARY KEY (feature_id),
+    FOREIGN KEY(feature_id) REFERENCES features (id) ON DELETE CASCADE
+);
+
+CREATE TABLE expression_measurements (
+    id BIGSERIAL NOT NULL,
+    sample_id BIGINT NOT NULL,
+    gene_feature_id BIGINT NOT NULL,
+    count_value DOUBLE PRECISION,
+    tpm_value DOUBLE PRECISION,
+    PRIMARY KEY (id),
+    FOREIGN KEY(gene_feature_id) REFERENCES gene_features (feature_id) ON DELETE CASCADE,
+    FOREIGN KEY(sample_id) REFERENCES samples (id) ON DELETE CASCADE
+);
+
+CREATE INDEX idx_expression_measurements_gene ON expression_measurements (gene_feature_id);
+
+CREATE TABLE transcript_features (
+    feature_id BIGINT NOT NULL,
+    gene_feature_id BIGINT,
+    transcript_id TEXT,
+    transcript_name TEXT,
+    isoform TEXT,
+    PRIMARY KEY (feature_id),
+    FOREIGN KEY(feature_id) REFERENCES features (id) ON DELETE CASCADE,
+    FOREIGN KEY(gene_feature_id) REFERENCES gene_features (feature_id) ON DELETE CASCADE
+);
+
+UPDATE alembic_version SET version_num='rnaseq_0001' WHERE alembic_version.version_num = '0001';
+
+-- Running upgrade  -> ptm_0001
+
+CREATE TABLE proteins (
+    feature_id BIGINT NOT NULL,
+    accession TEXT,
+    description TEXT,
+    PRIMARY KEY (feature_id),
+    FOREIGN KEY(feature_id) REFERENCES features (id) ON DELETE CASCADE
+);
+
+CREATE TABLE peptides (
+    feature_id BIGINT NOT NULL,
+    protein_feature_id BIGINT,
+    sequence TEXT NOT NULL,
+    start_position INTEGER,
+    end_position INTEGER,
+    PRIMARY KEY (feature_id),
+    FOREIGN KEY(feature_id) REFERENCES features (id) ON DELETE CASCADE,
+    FOREIGN KEY(protein_feature_id) REFERENCES proteins (feature_id) ON DELETE CASCADE
+);
+
+CREATE TABLE ptm_sites (
+    feature_id BIGINT NOT NULL,
+    peptide_feature_id BIGINT,
+    site_position INTEGER NOT NULL,
+    modification TEXT NOT NULL,
+    PRIMARY KEY (feature_id),
+    FOREIGN KEY(feature_id) REFERENCES features (id) ON DELETE CASCADE,
+    FOREIGN KEY(peptide_feature_id) REFERENCES peptides (feature_id) ON DELETE CASCADE
+);
+
+CREATE TABLE ptm_measurements (
+    id BIGSERIAL NOT NULL,
+    sample_id BIGINT NOT NULL,
+    ptm_feature_id BIGINT NOT NULL,
+    intensity DOUBLE PRECISION NOT NULL,
+    log2ratio DOUBLE PRECISION,
+    PRIMARY KEY (id),
+    FOREIGN KEY(ptm_feature_id) REFERENCES ptm_sites (feature_id) ON DELETE CASCADE,
+    FOREIGN KEY(sample_id) REFERENCES samples (id) ON DELETE CASCADE
+);
+
+CREATE INDEX idx_ptm_measurements_ptm ON ptm_measurements (ptm_feature_id);
+
+INSERT INTO alembic_version (version_num) VALUES ('ptm_0001') RETURNING alembic_version.version_num;
+
+-- Running upgrade 0001 -> 0002
+
+ALTER TABLE datasets DROP CONSTRAINT datasets_modality_check;
+
+ALTER TABLE features DROP CONSTRAINT features_feature_type_check;
+
+CREATE INDEX IF NOT EXISTS idx_features_name_lower ON features (lower(name));
+
+INSERT INTO alembic_version (version_num) VALUES ('0002') RETURNING alembic_version.version_num;
 
 COMMIT;

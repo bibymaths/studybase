@@ -1,0 +1,206 @@
+# Data-type packs
+
+The core of the catalogue is general: **studies → datasets → timepoints,
+samples, features, measurements and files**, with provenance, annotations,
+versions, QC, curation, audit, search and export. Anything specific to one kind
+of data comes from a **pack**.
+
+Three packs are built in, and all three are switched on by default:
+
+| Pack | Modality | Default feature type | Feature types | Tables |
+|---|---|---|---|---|
+| `rnaseq` | `rna_seq` | `gene` | `gene`, `transcript` | `gene_features`, `transcript_features`, `expression_measurements` |
+| `ptm` | `ptm` | `ptm_site` | `protein`, `peptide`, `ptm_site` | `proteins`, `peptides`, `ptm_sites`, `ptm_measurements` |
+| `timeseries` | `time_series` | `custom` | (any) | none: it uses the core `timepoints` |
+
+The core itself always accepts the feature type `custom`.
+
+## Switching packs on and off
+
+`PACKS` in `apps/api/.env` (or the environment):
+
+```bash
+PACKS=all                 # default: every available pack
+PACKS=rnaseq,timeseries   # only these
+PACKS=none                # the core alone
+```
+
+An unknown name stops the API at start-up, with the list of available packs.
+`GET /packs` lists the packs that are switched on, with their modalities,
+feature types, tables and web view.
+
+Switching a pack **off** leaves its tables and data in the database; it only
+stops migrating them and stops offering its routes. Switching it **on** again
+continues where it left off.
+
+## What a pack provides
+
+A pack is a Python package with a `PACK` object (`packkit.Pack`):
+
+| Field | What it is |
+|---|---|
+| `name` | Short name, used in `PACKS` and as its migration branch label |
+| `title`, `description` | Shown by `GET /packs` |
+| `modalities` | Dataset modalities it owns, each with the feature type ingest uses by default |
+| `feature_types` | Feature types it adds |
+| `models` | Module that defines its tables on `database.Base` |
+| `migrations` | Directory with its Alembic migrations (its own branch) |
+| `router` | Optional `"module:attribute"` of a FastAPI `APIRouter` |
+| `web_view` | Optional name of the view the web app shows for its datasets |
+| `seed` | Optional `"module:function"`: `async def seed(session)` inserting example data |
+
+Its tests go in `<pack>/tests/`; the core fixtures (`client`, `admin_client`,
+`db_session`) and a `migrate` fixture are available there.
+
+## Writing a pack: metabolomics
+
+The example adds metabolite features with an identifier and a formula, and a
+route that looks metabolites up by HMDB id.
+
+### 1. The package
+
+Built-in packs live in `apps/api/packs/<name>/`; a pack in its own
+distribution registers through an entry point instead (see below).
+
+```text
+apps/api/packs/metabolomics/
+├── __init__.py
+├── models.py
+├── router.py
+├── migrations/
+└── tests/
+    ├── __init__.py
+    └── test_metabolomics_pack.py
+```
+
+`__init__.py`:
+
+```python
+from pathlib import Path
+
+from packkit import Modality, Pack
+
+PACK = Pack(
+    name="metabolomics",
+    title="Metabolomics",
+    description="Metabolite abundances; metabolites as features.",
+    modalities={"metabolomics": Modality(feature_type="metabolite")},
+    feature_types=frozenset({"metabolite"}),
+    models="packs.metabolomics.models",
+    migrations=Path(__file__).parent / "migrations",
+    router="packs.metabolomics.router:router",
+)
+```
+
+### 2. Tables
+
+`models.py`: a table that hangs off a core feature, like the RNA-seq and PTM
+packs do. `backref` adds `feature.metabolite` to the core model without the
+core knowing about the pack.
+
+```python
+from sqlalchemy import Column, ForeignKey, Text
+from sqlalchemy.orm import backref, relationship
+
+from coltypes import FK_TYPE
+from database import Base
+
+
+class MetaboliteFeature(Base):
+    __tablename__ = "metabolite_features"
+
+    feature_id = Column(FK_TYPE, ForeignKey("features.id", ondelete="CASCADE"), primary_key=True)
+    hmdb_id = Column(Text)
+    formula = Column(Text)
+
+    feature = relationship("Feature", backref=backref("metabolite", uselist=False))
+```
+
+### 3. Migrations
+
+Switch the pack on, bring the database up to date (autogenerate compares the
+models with it), then create the pack's first migration on a branch of its own
+that depends on the current core head:
+
+```bash
+cd apps/api
+export PACKS=all          # or a list that includes metabolomics
+python db_migrate.py      # migrate the core and the other packs first
+python db_migrate.py revision --autogenerate -m "metabolomics tables" \
+    --head base --branch-label metabolomics \
+    --version-path packs/metabolomics/migrations --depends-on core@head
+```
+
+Review the generated file: it must create only the pack's tables. Later
+migrations of the pack go on its branch with `--head metabolomics@head`. Then
+regenerate the reference schema: `python scripts/dump_schema.py`.
+
+### 4. A route (optional)
+
+`router.py`:
+
+```python
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from database import get_session
+from packs.metabolomics.models import MetaboliteFeature
+
+router = APIRouter(prefix="/metabolites", tags=["metabolomics"])
+
+
+@router.get("/{hmdb_id}")
+async def get_metabolite(hmdb_id: str, session: AsyncSession = Depends(get_session)):
+    row = (
+        await session.execute(select(MetaboliteFeature).where(MetaboliteFeature.hmdb_id == hmdb_id))
+    ).scalar_one_or_none()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Metabolite not found")
+    return {"feature_id": row.feature_id, "hmdb_id": row.hmdb_id, "formula": row.formula}
+```
+
+A pack's routes must not reuse a core path; the test suite checks the core
+routes are all still there.
+
+### 5. Tests
+
+`tests/test_metabolomics_pack.py`:
+
+```python
+import pytest
+
+import packkit
+from packs.metabolomics import PACK
+
+pytestmark = pytest.mark.skipif(
+    "metabolomics" not in {p.name for p in packkit.enabled()}, reason="pack is off"
+)
+
+
+async def test_migrations_add_its_tables(migrate):
+    assert "metabolite_features" in await migrate([PACK])
+```
+
+Run the pack's tests, and the core alone to check nothing in the core now
+depends on the pack:
+
+```bash
+cd apps/api
+pytest packs/metabolomics
+PACKS=none pytest tests
+```
+
+## A pack in its own distribution
+
+Install it next to the API and register `PACK` under the `studybase.packs`
+entry-point group:
+
+```toml
+# pyproject.toml of the pack's distribution
+[project.entry-points."studybase.packs"]
+metabolomics = "studybase_metabolomics:PACK"
+```
+
+Its `models`, `router` and `seed` are then module paths inside that
+distribution, and `migrations` an absolute path to its migrations directory.

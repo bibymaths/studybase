@@ -31,6 +31,7 @@ from sqlalchemy import insert
 
 import db_migrate
 import models
+import packkit
 from database import get_sessionmaker
 from manifest_schema import (
     DatasetManifest,
@@ -137,6 +138,8 @@ async def _bulk_insert_measurements(
 
 async def _seed_study1_rnaseq_massive(session: Any) -> models.Study:
     """Study 1 – Massive RNA-seq: 10 000 features × 50 samples, human liver."""
+    from packs.rnaseq import models as rna
+
     now = datetime.now(UTC).replace(tzinfo=None)
 
     # Build and validate manifest JSONB blobs.
@@ -238,10 +241,10 @@ async def _seed_study1_rnaseq_massive(session: Any) -> models.Study:
     await session.flush()
 
     # GeneFeature rows
-    gene_rows: list[models.GeneFeature] = []
+    gene_rows: list[rna.GeneFeature] = []
     for idx, gf in enumerate(gene_features):
         gene_rows.append(
-            models.GeneFeature(
+            rna.GeneFeature(
                 feature_id=gf.id,
                 gene_symbol=f"GENE{idx + 1:05d}",
                 gene_name=f"Synthetic gene {idx + 1}",
@@ -427,6 +430,8 @@ async def _seed_study2_timeseries_hours(session: Any) -> models.Study:
 
 async def _seed_study3_timeseries_days(session: Any) -> models.Study:
     """Study 3 – Time-series (days): mouse embryonic brain development, 7 timepoints."""
+    from packs.rnaseq import models as rna
+
     now = datetime.now(UTC).replace(tzinfo=None)
 
     day_points = [1, 2, 3, 5, 7, 10, 14]
@@ -532,10 +537,10 @@ async def _seed_study3_timeseries_days(session: Any) -> models.Study:
     await session.flush()
 
     # GeneFeature rows
-    gene_rows: list[models.GeneFeature] = []
+    gene_rows: list[rna.GeneFeature] = []
     for idx, gf in enumerate(gene_features):
         gene_rows.append(
-            models.GeneFeature(
+            rna.GeneFeature(
                 feature_id=gf.id,
                 gene_symbol=f"Mm{idx + 1:05d}",
                 gene_name=f"Mouse gene {idx + 1}",
@@ -580,6 +585,8 @@ async def _seed_study3_timeseries_days(session: Any) -> models.Study:
 
 async def _seed_study4_ptm_phosphoproteomics(session: Any) -> models.Study:
     """Study 4 – Phosphoproteomics / PTM: human blood kinome, PRIDE accessions."""
+    from packs.ptm import models as ptm
+
     now = datetime.now(UTC).replace(tzinfo=None)
 
     n_proteins = 30
@@ -704,7 +711,7 @@ async def _seed_study4_ptm_phosphoproteomics(session: Any) -> models.Study:
     ][:n_proteins]
 
     ptm_site_features: list[models.Feature] = []
-    ptm_site_models: list[models.PtmSite] = []
+    ptm_site_models: list[ptm.PtmSite] = []
     modifications = ["phosphorylation", "ubiquitination", "acetylation"]
 
     for kinase in kinase_names:
@@ -718,7 +725,7 @@ async def _seed_study4_ptm_phosphoproteomics(session: Any) -> models.Study:
         )
         session.add(prot_feat)
         await session.flush()
-        prot_row = models.Protein(
+        prot_row = ptm.Protein(
             feature_id=prot_feat.id,
             accession=f"{kinase}_HUMAN",
             description=f"Human {kinase} kinase",
@@ -737,7 +744,7 @@ async def _seed_study4_ptm_phosphoproteomics(session: Any) -> models.Study:
             )
             session.add(pep_feat)
             await session.flush()
-            pep_row = models.Peptide(
+            pep_row = ptm.Peptide(
                 feature_id=pep_feat.id,
                 protein_feature_id=prot_feat.id,
                 sequence=seq,
@@ -757,7 +764,7 @@ async def _seed_study4_ptm_phosphoproteomics(session: Any) -> models.Study:
                 )
                 session.add(ptm_feat)
                 await session.flush()
-                ptm_site = models.PtmSite(
+                ptm_site = ptm.PtmSite(
                     feature_id=ptm_feat.id,
                     peptide_feature_id=pep_feat.id,
                     site_position=site_pos,
@@ -797,7 +804,7 @@ async def _seed_study4_ptm_phosphoproteomics(session: Any) -> models.Study:
     await _bulk_insert_measurements(session, meas_rows)
     for start in range(0, len(ptm_meas_rows), _BATCH_SIZE):
         await session.execute(
-            insert(models.PtmMeasurement), ptm_meas_rows[start : start + _BATCH_SIZE]
+            insert(ptm.PtmMeasurement), ptm_meas_rows[start : start + _BATCH_SIZE]
         )
 
     print(
@@ -809,6 +816,8 @@ async def _seed_study4_ptm_phosphoproteomics(session: Any) -> models.Study:
 
 async def _seed_study5_multiomics_celegans(session: Any) -> models.Study:
     """Study 5 – Multi-omics *C. elegans*: RNA-seq + PTM aging study."""
+    from packs.ptm import models as ptm
+
     now = datetime.now(UTC).replace(tzinfo=None)
 
     n_genes = 1_000
@@ -977,7 +986,7 @@ async def _seed_study5_multiomics_celegans(session: Any) -> models.Study:
         )
         session.add(prot_feat)
         await session.flush()
-        prot_row = models.Protein(
+        prot_row = ptm.Protein(
             feature_id=prot_feat.id,
             accession=f"{prot_name}_CAEEL",
             description=f"C. elegans {prot_name}",
@@ -995,7 +1004,7 @@ async def _seed_study5_multiomics_celegans(session: Any) -> models.Study:
         )
         session.add(pep_feat)
         await session.flush()
-        pep_row = models.Peptide(
+        pep_row = ptm.Peptide(
             feature_id=pep_feat.id,
             protein_feature_id=prot_feat.id,
             sequence=seq,
@@ -1014,7 +1023,7 @@ async def _seed_study5_multiomics_celegans(session: Any) -> models.Study:
         )
         session.add(ptm_feat)
         await session.flush()
-        ptm_site = models.PtmSite(
+        ptm_site = ptm.PtmSite(
             feature_id=ptm_feat.id,
             peptide_feature_id=pep_feat.id,
             site_position=1,
@@ -1052,7 +1061,7 @@ async def _seed_study5_multiomics_celegans(session: Any) -> models.Study:
     await _bulk_insert_measurements(session, ptm_meas_rows)
     for start in range(0, len(ptm_spec_rows), _BATCH_SIZE):
         await session.execute(
-            insert(models.PtmMeasurement), ptm_spec_rows[start : start + _BATCH_SIZE]
+            insert(ptm.PtmMeasurement), ptm_spec_rows[start : start + _BATCH_SIZE]
         )
 
     print(
@@ -1069,24 +1078,49 @@ async def _seed_study5_multiomics_celegans(session: Any) -> models.Study:
 # ---------------------------------------------------------------------------
 
 
+# Example studies and the packs each needs.  A study runs only when all its
+# packs are switched on (PACKS); with every pack on, all five run, in order.
+EXAMPLE_STUDIES = [
+    ("Study 1 – Massive RNA-seq Liver Atlas", _seed_study1_rnaseq_massive, {"rnaseq"}),
+    (
+        "Study 2 – Serum Shock Time-Series (Hours)",
+        _seed_study2_timeseries_hours,
+        {"timeseries", "rnaseq"},
+    ),
+    (
+        "Study 3 – Mouse Embryonic Brain Development",
+        _seed_study3_timeseries_days,
+        {"timeseries", "rnaseq"},
+    ),
+    (
+        "Study 4 – Human Kinome Phosphoproteomics (PRIDE)",
+        _seed_study4_ptm_phosphoproteomics,
+        {"ptm"},
+    ),
+    (
+        "Study 5 – C. elegans Multi-Omics Aging Atlas",
+        _seed_study5_multiomics_celegans,
+        {"rnaseq", "ptm"},
+    ),
+]
+
+
 async def seed_data() -> None:
-    """Insert all five dummy studies into the database."""
+    """Insert the example studies whose packs are on, then each pack's own seed."""
+    enabled = {p.name for p in packkit.enabled()}
     maker = get_sessionmaker()
     async with maker() as session:
-        print("Seeding Study 1 – Massive RNA-seq Liver Atlas …")
-        await _seed_study1_rnaseq_massive(session)
+        for title, seed_study, needs in EXAMPLE_STUDIES:
+            missing = needs - enabled
+            if missing:
+                print(f"Skipping {title}: needs pack(s) {', '.join(sorted(missing))}.")
+                continue
+            print(f"Seeding {title} …")
+            await seed_study(session)
 
-        print("Seeding Study 2 – Serum Shock Time-Series (Hours) …")
-        await _seed_study2_timeseries_hours(session)
-
-        print("Seeding Study 3 – Mouse Embryonic Brain Development …")
-        await _seed_study3_timeseries_days(session)
-
-        print("Seeding Study 4 – Human Kinome Phosphoproteomics (PRIDE) …")
-        await _seed_study4_ptm_phosphoproteomics(session)
-
-        print("Seeding Study 5 – C. elegans Multi-Omics Aging Atlas …")
-        await _seed_study5_multiomics_celegans(session)
+        for name, seed_pack in packkit.seeders():
+            print(f"Seeding pack {name} …")
+            await seed_pack(session)
 
         await session.commit()
         print("All studies committed successfully.")

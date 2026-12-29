@@ -15,6 +15,7 @@ nav = [
   { "API Reference" = "api-reference.md" },
   { "Data Ingestion Guide" = "data-ingestion.md" },
   { "Deployment" = "deployment.md" },
+  { "Packs" = "packs.md" },
   { "Database Paper" = "paper.md" },
 ]
 

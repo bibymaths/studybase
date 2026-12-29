@@ -10,7 +10,6 @@ checks that the models, the migrations and schema.sql agree.
 from __future__ import annotations
 
 from sqlalchemy import (
-    JSON,
     BigInteger,
     Boolean,
     CheckConstraint,
@@ -25,24 +24,18 @@ from sqlalchemy import (
 )
 from sqlalchemy import false as sa_false
 from sqlalchemy import text as sa_text
-from sqlalchemy.dialects.postgresql import JSONB as _PG_JSONB
-from sqlalchemy.dialects.postgresql import TSVECTOR as _PG_TSVECTOR
 from sqlalchemy.orm import relationship
 
+import coltypes
+import packkit
 import search_fts
 from database import Base
 
-# Use BIGINT on PostgreSQL, INTEGER on other engines (e.g., SQLite for tests).
-_PK_TYPE = BigInteger().with_variant(Integer, "sqlite")
-_FK_TYPE = BigInteger().with_variant(Integer, "sqlite")
-
-# Use JSONB on PostgreSQL (better indexing/operators), fall back to JSON on SQLite.
-# none_as_null: a Python None is stored as SQL NULL, not as the JSON literal
-# 'null', so a missing value stays missing (and ``IS NULL`` finds it).
-_JSONB = _PG_JSONB(none_as_null=True).with_variant(JSON(none_as_null=True), "sqlite")
-
-# Use TSVECTOR on PostgreSQL for full-text search, fall back to Text on SQLite.
-_TSVECTOR = _PG_TSVECTOR().with_variant(Text, "sqlite")
+# Shared column types (see coltypes.py); the underscore names are kept for importers.
+_PK_TYPE = coltypes.PK_TYPE
+_FK_TYPE = coltypes.FK_TYPE
+_JSONB = coltypes.JSONB
+_TSVECTOR = coltypes.TSVECTOR
 
 
 class AuditLog(Base):
@@ -118,9 +111,6 @@ class Dataset(Base):
     files = relationship("File", back_populates="dataset")
 
     __table_args__ = (
-        CheckConstraint(
-            "modality IN ('rna_seq','ptm','time_series')", name="datasets_modality_check"
-        ),
         CheckConstraint(
             "status IS NULL OR status IN ('ok','requires_curator_review')",
             name="datasets_status_check",
@@ -202,18 +192,10 @@ class Feature(Base):
     dataset = relationship("Dataset", back_populates="features")
     measurements = relationship("Measurement", back_populates="feature")
 
-    # One-to-one relationships to specialised feature tables
-    gene = relationship("GeneFeature", uselist=False, back_populates="feature")
-    protein = relationship("Protein", uselist=False, back_populates="feature")
-    peptide = relationship("Peptide", uselist=False, back_populates="feature")
-    ptm_site = relationship("PtmSite", uselist=False, back_populates="feature")
-    transcript = relationship("TranscriptFeature", uselist=False, back_populates="feature")
+    # One-to-one links to pack tables (feature.gene, feature.ptm_site, ...) are
+    # added by the packs as backrefs.
 
     __table_args__ = (
-        CheckConstraint(
-            "feature_type IN ('gene','transcript','protein','peptide','ptm_site','custom')",
-            name="features_feature_type_check",
-        ),
         Index("idx_features_dataset", "dataset_id"),
         Index("idx_features_name_lower", func.lower(name)),
     )
@@ -314,103 +296,5 @@ class Annotation(Base):
     )
 
 
-# RNA-seq specific models
-class GeneFeature(Base):
-    __tablename__ = "gene_features"
-
-    feature_id = Column(_FK_TYPE, ForeignKey("features.id", ondelete="CASCADE"), primary_key=True)
-    gene_symbol = Column(Text)
-    gene_name = Column(Text)
-    chromosome = Column(Text)
-    start_position = Column(BigInteger)
-    end_position = Column(BigInteger)
-    strand = Column(Text)
-
-    feature = relationship("Feature", back_populates="gene")
-    transcripts = relationship("TranscriptFeature", back_populates="gene_feature")
-
-
-class TranscriptFeature(Base):
-    __tablename__ = "transcript_features"
-
-    feature_id = Column(_FK_TYPE, ForeignKey("features.id", ondelete="CASCADE"), primary_key=True)
-    gene_feature_id = Column(_FK_TYPE, ForeignKey("gene_features.feature_id", ondelete="CASCADE"))
-    transcript_id = Column(Text)
-    transcript_name = Column(Text)
-    isoform = Column(Text)
-
-    feature = relationship("Feature", back_populates="transcript")
-    gene_feature = relationship("GeneFeature", back_populates="transcripts")
-
-
-class ExpressionMeasurement(Base):
-    __tablename__ = "expression_measurements"
-
-    id = Column(_PK_TYPE, primary_key=True, autoincrement=True)
-    sample_id = Column(_FK_TYPE, ForeignKey("samples.id", ondelete="CASCADE"), nullable=False)
-    gene_feature_id = Column(
-        _FK_TYPE, ForeignKey("gene_features.feature_id", ondelete="CASCADE"), nullable=False
-    )
-    count_value = Column(Double)
-    tpm_value = Column(Double)
-
-    sample = relationship("Sample")
-    gene_feature = relationship("GeneFeature")
-
-    __table_args__ = (Index("idx_expression_measurements_gene", "gene_feature_id"),)
-
-
-# Proteomics/PTM specific models
-class Protein(Base):
-    __tablename__ = "proteins"
-
-    feature_id = Column(_FK_TYPE, ForeignKey("features.id", ondelete="CASCADE"), primary_key=True)
-    accession = Column(Text)
-    description = Column(Text)
-
-    feature = relationship("Feature", back_populates="protein")
-    peptides = relationship("Peptide", back_populates="protein")
-
-
-class Peptide(Base):
-    __tablename__ = "peptides"
-
-    feature_id = Column(_FK_TYPE, ForeignKey("features.id", ondelete="CASCADE"), primary_key=True)
-    protein_feature_id = Column(_FK_TYPE, ForeignKey("proteins.feature_id", ondelete="CASCADE"))
-    sequence = Column(Text, nullable=False)
-    start_position = Column(Integer)
-    end_position = Column(Integer)
-
-    feature = relationship("Feature", back_populates="peptide")
-    protein = relationship("Protein", back_populates="peptides")
-    ptm_sites = relationship("PtmSite", back_populates="peptide")
-
-
-class PtmSite(Base):
-    __tablename__ = "ptm_sites"
-
-    feature_id = Column(_FK_TYPE, ForeignKey("features.id", ondelete="CASCADE"), primary_key=True)
-    peptide_feature_id = Column(_FK_TYPE, ForeignKey("peptides.feature_id", ondelete="CASCADE"))
-    site_position = Column(Integer, nullable=False)
-    modification = Column(Text, nullable=False)
-
-    feature = relationship("Feature", back_populates="ptm_site")
-    peptide = relationship("Peptide", back_populates="ptm_sites")
-    measurements = relationship("PtmMeasurement", back_populates="ptm_site")
-
-
-class PtmMeasurement(Base):
-    __tablename__ = "ptm_measurements"
-
-    id = Column(_PK_TYPE, primary_key=True, autoincrement=True)
-    sample_id = Column(_FK_TYPE, ForeignKey("samples.id", ondelete="CASCADE"), nullable=False)
-    ptm_feature_id = Column(
-        _FK_TYPE, ForeignKey("ptm_sites.feature_id", ondelete="CASCADE"), nullable=False
-    )
-    intensity = Column(Double, nullable=False)
-    log2ratio = Column(Double)
-
-    sample = relationship("Sample")
-    ptm_site = relationship("PtmSite", back_populates="measurements")
-
-    __table_args__ = (Index("idx_ptm_measurements_ptm", "ptm_feature_id"),)
+# Tables of the enabled packs (packs/<name>/models.py) join this metadata.
+packkit.load_models()

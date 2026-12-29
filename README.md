@@ -23,6 +23,7 @@ platform-dev/
 | `main.py` | FastAPI app set-up: migrations at start-up, routers |
 | `routers/` | Endpoints, one module per area (studies, datasets, records, matrix, files, search, trajectory, curation, audit_logs, health) |
 | `deps.py` | Shared dependencies: cursor pagination, the admin check |
+| `packkit.py`, `packs/` | Data-type packs (RNA-seq, PTM, time series); `PACKS` in `.env` switches them on (see `docs/packs.md`) |
 | `models.py` | SQLAlchemy ORM models (async-safe) |
 | `schemas.py` | Pydantic v2 response/request models |
 | `manifest_schema.py` | Pydantic v2 study manifest validation (ontology, accessions) |
@@ -133,9 +134,9 @@ docker compose up --build -d
 ```
 
 > **Schema initialisation**: the API applies the Alembic migrations when it starts
-> (`alembic upgrade head`). No manual schema step is needed. A database created
+> (the core and the enabled packs). No manual schema step is needed. A database created
 > from the old `schema.sql` must be marked once with
-> `docker compose exec api python db_migrate.py stamp 0001`.
+> `docker compose exec api python db_migrate.py stamp rnaseq_0001 ptm_0001`.
 
 ```bash
 # Seed dummy data (run once after the first start, from the repo root):
@@ -410,7 +411,7 @@ Use `docker compose` (plugin) not `docker-compose` (standalone). The standalone 
 
 ### Schema / seed failures
 
-`seed.py` first runs the migrations (`alembic upgrade head`) on the configured database, then inserts the dummy studies. If it fails with a constraint error, check that the database was built by the migrations (or stamped with `python db_migrate.py stamp 0001`).
+`seed.py` first runs the migrations (core and enabled packs) on the configured database, then inserts the example studies whose packs are switched on. If it fails with a constraint error, check that the database was built by the migrations (or stamped with `python db_migrate.py stamp rnaseq_0001 ptm_0001`).
 
 ### Pydantic v2 migration
 

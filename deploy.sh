@@ -93,8 +93,8 @@ done
 
 # Schema: the API container applies the Alembic migrations when it starts
 # (AUTO_MIGRATE=true, the default).  A database built from the old schema.sql
-# must be stamped once instead:  docker compose exec api python db_migrate.py stamp 0001
-info "Schema is brought up to date by the API at start-up (alembic upgrade head)."
+# must be stamped once instead:  docker compose exec api python db_migrate.py stamp rnaseq_0001 ptm_0001
+info "Schema is brought up to date by the API at start-up (core and enabled packs)."
 
 # ---------------------------------------------------------------------------
 # Step 5 – Health check

@@ -22,7 +22,8 @@ cp .env.example .env        # optional: every value has a default
 uvicorn main:app --reload   # http://localhost:8000
 ```
 
-On start-up the API applies the database migrations (`alembic upgrade head`).
+On start-up the API applies the database migrations of the core and of the
+enabled packs (`PACKS`, default `all`; see [Packs](packs.md)).
 On a fresh clone this creates `data/app.db`; uploaded files go to `./storage`.
 Both paths are relative to the directory the API runs in.
 
@@ -48,7 +49,7 @@ npm run dev                              # http://localhost:3000
 ```bash
 pip install -e ".[postgres]"             # adds the asyncpg driver
 export DATABASE_URL=postgresql+asyncpg://user:password@host:5432/dbname
-python db_migrate.py upgrade head        # or let the API do it at start-up
+python db_migrate.py                     # migrate; or let the API do it at start-up
 ```
 
 ## With Docker Compose
@@ -64,16 +65,19 @@ The API container applies the migrations when it starts, as above.
 
 ## Schema migrations
 
-The models in `apps/api/models.py` are the one source of the schema. Alembic
-migrations in `apps/api/alembic/versions` build and upgrade databases on both
-backends. `packages/db/schema.sql` is the PostgreSQL DDL generated from them,
+The models are the one source of the schema: `apps/api/models.py` for the
+core, `apps/api/packs/<name>/models.py` for each pack. Alembic migrations build
+and upgrade databases on both backends: `apps/api/alembic/versions` for the
+core (branch `core`), `apps/api/packs/<name>/migrations` for each pack (a branch
+named after the pack). Switching a pack off leaves its tables in place. `packages/db/schema.sql` is the PostgreSQL DDL generated from them,
 for reading only; the test suite fails when it is out of date.
 
 ```bash
 cd apps/api
-python db_migrate.py upgrade head                     # apply all migrations
+python db_migrate.py                                  # core + enabled packs
 python db_migrate.py current                          # show the database's revision
-python db_migrate.py revision --autogenerate -m "..." # after changing models.py
+python db_migrate.py revision --autogenerate -m "..." --head core@head  # core change
+python db_migrate.py revision --autogenerate -m "..." --head rnaseq@head  # a pack's
 python scripts/dump_schema.py                         # then regenerate schema.sql
 ```
 
@@ -83,10 +87,12 @@ example when migrations are applied as a separate deployment step.
 ### Databases created before migrations existed
 
 A PostgreSQL database created from the old `packages/db/schema.sql` already has
-the baseline schema. Mark it once, instead of upgrading:
+the baseline schema of the core and of the RNA-seq and PTM packs. Mark it once,
+then upgrade (the pack revisions imply the core baseline):
 
 ```bash
-python db_migrate.py stamp 0001
+python db_migrate.py stamp rnaseq_0001 ptm_0001
+python db_migrate.py
 ```
 
 ## Backups
