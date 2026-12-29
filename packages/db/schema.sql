@@ -515,4 +515,20 @@ CREATE INDEX idx_region_features_locus ON region_features (chromosome, start);
 
 INSERT INTO alembic_version (version_num) VALUES ('epigenomics_0001') RETURNING alembic_version.version_num;
 
+-- Running upgrade 0002 -> 0003
+
+CREATE TABLE users (
+    id BIGSERIAL NOT NULL,
+    username TEXT NOT NULL,
+    password_hash TEXT NOT NULL,
+    role TEXT NOT NULL,
+    is_active BOOLEAN DEFAULT true NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT now(),
+    PRIMARY KEY (id),
+    CONSTRAINT users_role_check CHECK (role IN ('viewer','curator','admin')),
+    UNIQUE (username)
+);
+
+INSERT INTO alembic_version (version_num) VALUES ('0003') RETURNING alembic_version.version_num;
+
 COMMIT;

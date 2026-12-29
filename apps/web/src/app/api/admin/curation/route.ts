@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 
+import { authHeaders } from '@/server/auth';
+
 export const dynamic = 'force-dynamic';
 
 /**
@@ -7,16 +9,13 @@ export const dynamic = 'force-dynamic';
  *
  * Used by the client-side React Query hook in CurationDashboard to refresh
  * the study list without a full page reload.  The caller's Authorization and
- * Cookie headers are forwarded so the backend can enforce its admin key check.
+ * the login session's token are forwarded so the API can check the role.
  */
 export async function GET(req: NextRequest) {
   const apiBaseUrl = process.env.API_INTERNAL_URL || 'http://localhost:8000';
 
-  const upstreamHeaders: HeadersInit = {};
-  const authorization = req.headers.get('authorization');
-  if (authorization) upstreamHeaders['authorization'] = authorization;
-  const cookie = req.headers.get('cookie');
-  if (cookie) upstreamHeaders['cookie'] = cookie;
+  // The caller's Authorization header, else the login session's token.
+  const upstreamHeaders: Record<string, string> = { ...authHeaders(req) };
 
   const res = await fetch(`${apiBaseUrl}/admin/curation`, {
     cache: 'no-store',

@@ -14,10 +14,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 import models
 from database import get_session
-from main import app, require_admin_key
+from deps import Principal, current_user
+from main import app
 
 # ---------------------------------------------------------------------------
-# Module-local client fixture that also bypasses admin key auth.
+# Module-local client fixture that also bypasses authentication.
 #
 # This shadows the conftest `client` fixture for all tests in this module so
 # that happy-path tests can call the admin endpoints without a real API key.
@@ -30,10 +31,11 @@ async def client(db_session: AsyncSession) -> AsyncGenerator[AsyncClient, None]:
         yield db_session
 
     async def override_admin():
-        return None
+        return Principal("admin", "admin")
 
     app.dependency_overrides[get_session] = override_get_session
-    app.dependency_overrides[require_admin_key] = override_admin
+    # The curation endpoints need the curator role; act as an admin.
+    app.dependency_overrides[current_user] = override_admin
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as ac:
         yield ac
@@ -52,7 +54,8 @@ async def test_curation_rejects_when_no_key_configured():
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as ac:
         resp = await ac.get("/admin/curation")
-    assert resp.status_code == 403
+    # Not logged in (#46: AUTH_MODE=jwt by default): 401, no longer 403.
+    assert resp.status_code == 401
 
 
 @pytest.mark.asyncio
@@ -64,7 +67,8 @@ async def test_patch_ontology_rejects_when_no_key_configured():
             "/admin/studies/1/ontology",
             json={"ontology": {"ncbi_taxon_id": 9606}},
         )
-    assert resp.status_code == 403
+    # Not logged in (#46: AUTH_MODE=jwt by default): 401, no longer 403.
+    assert resp.status_code == 401
 
 
 # ---------------------------------------------------------------------------

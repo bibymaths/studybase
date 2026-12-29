@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 import models
 import schemas
 from database import get_session
-from deps import get_paginated_query, require_admin_key
+from deps import Principal, get_paginated_query, require_curator
 
 router = APIRouter()
 
@@ -21,7 +21,7 @@ async def list_audit_logs(
     record_id: int | None = Query(None, description="Filter by record ID"),
     limit: int = Query(50, gt=0, le=200),
     cursor: int | None = Query(None),
-    _: str = Depends(require_admin_key),
+    _: Principal = Depends(require_curator),
     session: AsyncSession = Depends(get_session),
 ):
     """Return a paginated list of audit log entries (admin only)."""

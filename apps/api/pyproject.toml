@@ -17,6 +17,8 @@ dependencies = [
     "pandas>=2.2",
     # Schema migrations (one source for the schema: models + alembic/versions).
     "alembic>=1.13",
+    # JSON Web Tokens for AUTH_MODE=jwt and single-user (passwords use stdlib scrypt).
+    "pyjwt>=2.8",
 ]
 
 [project.optional-dependencies]

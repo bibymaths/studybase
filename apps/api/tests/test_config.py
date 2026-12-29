@@ -77,20 +77,28 @@ def test_development_needs_nothing():
     assert _settings().production_problems() == []
 
 
-def test_production_needs_an_admin_key():
+def test_production_needs_a_jwt_secret():
+    # Since #46 writes need a login (JWT); ADMIN_API_KEY is an optional service token.
     problems = _settings(environment="production").production_problems()
+    assert any("JWT_SECRET" in p for p in problems)
+
+
+def test_production_refuses_a_short_service_token():
+    problems = _settings(
+        environment="production", jwt_secret="j" * 32, admin_api_key="short"
+    ).production_problems()
     assert any("ADMIN_API_KEY" in p for p in problems)
 
 
 def test_production_refuses_any_origin():
     problems = _settings(
-        environment="production", admin_api_key="k" * 32, cors_origins="*"
+        environment="production", jwt_secret="j" * 32, cors_origins="*"
     ).production_problems()
     assert any("CORS_ORIGINS" in p for p in problems)
 
 
 def test_production_with_its_values_is_fine():
-    s = _settings(environment="production", admin_api_key="k" * 32, cors_origins="https://a.org")
+    s = _settings(environment="production", jwt_secret="j" * 32, cors_origins="https://a.org")
     assert s.production_problems() == []
 
 
@@ -98,11 +106,11 @@ async def test_api_refuses_to_start_in_production_without_its_values(monkeypatch
     from main import app
 
     monkeypatch.setenv("ENVIRONMENT", "production")
-    monkeypatch.delenv("ADMIN_API_KEY", raising=False)
+    monkeypatch.delenv("JWT_SECRET", raising=False)
     monkeypatch.setenv("AUTO_MIGRATE", "false")
     config.get_settings.cache_clear()
     try:
-        with pytest.raises(RuntimeError, match="ADMIN_API_KEY"):
+        with pytest.raises(RuntimeError, match="JWT_SECRET"):
             async with app.router.lifespan_context(app):
                 pass
     finally:

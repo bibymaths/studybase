@@ -49,8 +49,24 @@ class Settings(BaseSettings):
     packs: str = "all"
     # Local directory for uploaded and derived files (the default storage).
     storage_dir: str = "./storage"
-    # Bearer token for writes, /admin/* and /audit-logs.  Unset, those
-    # endpoints answer 403; required in production.
+    # Who may write (see docs/deployment.md#authentication), as in platform-template:
+    #   jwt (default): users with passwords (users table); POST /auth/login
+    #       issues a JSON Web Token.  Roles: viewer < curator < admin.
+    #   single-user: one admin, ADMIN_USERNAME / ADMIN_PASSWORD below.
+    #   none: no login; only requests from this machine are accepted (local
+    #       use only; refused in production).
+    auth_mode: Literal["none", "single-user", "jwt"] = "jwt"
+    # Secret that signs the tokens (32+ characters; required in production).
+    # Unset in development: a random one per process (logins end on restart).
+    jwt_secret: str | None = None
+    # How long a login lasts, in minutes.
+    jwt_expire_minutes: int = Field(480, gt=0)
+    # single-user: the one admin.  jwt: the first admin, created at start-up
+    # when no user of that name exists.
+    admin_username: str | None = None
+    admin_password: str | None = None
+    # Optional service token with the admin role in every auth mode, for scripts
+    # and automation (Authorization: Bearer <key>); 32+ characters in production.
     admin_api_key: str | None = None
     # Browser origins allowed to call the API directly, comma-separated (e.g.
     # https://catalogue.example.org).  Empty: no CORS headers; the web app
@@ -75,9 +91,17 @@ class Settings(BaseSettings):
         if self.environment != "production":
             return []
         problems = []
-        if not self.admin_api_key:
-            problems.append("ADMIN_API_KEY is not set: writes and admin endpoints need it")
-        elif len(self.admin_api_key) < 32:
+        if self.auth_mode == "none":
+            problems.append("AUTH_MODE is none: use jwt or single-user in production")
+        if self.auth_mode in {"jwt", "single-user"} and len(self.jwt_secret or "") < 32:
+            problems.append("JWT_SECRET is not set or shorter than 32 characters")
+        if self.auth_mode == "single-user" and (
+            not self.admin_username or len(self.admin_password or "") < 12
+        ):
+            problems.append(
+                "ADMIN_USERNAME and ADMIN_PASSWORD (12+ characters) are needed for single-user"
+            )
+        if self.admin_api_key is not None and len(self.admin_api_key) < 32:
             problems.append("ADMIN_API_KEY is shorter than 32 characters")
         if "*" in self.cors_origin_list():
             problems.append("CORS_ORIGINS is '*': list the allowed origins instead")

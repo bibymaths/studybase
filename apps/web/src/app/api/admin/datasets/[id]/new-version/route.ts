@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 
+import { authHeaders } from '@/server/auth';
+
 /**
  * Proxy: POST /api/admin/datasets/[id]/new-version → API_INTERNAL_URL/datasets/{id}/new-version
  *
@@ -19,11 +21,8 @@ export async function POST(
 
   const apiBaseUrl = process.env.API_INTERNAL_URL || 'http://localhost:8000';
 
-  const upstreamHeaders: HeadersInit = {};
-  const authorization = req.headers.get('authorization');
-  if (authorization) upstreamHeaders['authorization'] = authorization;
-  const cookie = req.headers.get('cookie');
-  if (cookie) upstreamHeaders['cookie'] = cookie;
+  // The caller's Authorization header, else the login session's token.
+  const upstreamHeaders: Record<string, string> = { ...authHeaders(req) };
 
   const res = await fetch(
     `${apiBaseUrl}/datasets/${encodeURIComponent(id)}/new-version`,

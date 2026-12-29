@@ -1,13 +1,21 @@
-"""Shared dependencies: pagination and the admin check."""
+"""Shared dependencies: pagination and the role checks."""
 
 from __future__ import annotations
 
-import secrets
 from typing import Any
 
-from fastapi import Depends, HTTPException
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import and_, asc, select
+
+# Role checks live in auth.py; require_admin_key is the old name of the admin check.
+from auth import SERVICE_USER as ADMIN_USER
+from auth import (
+    Principal,
+    current_user,
+    require_admin,
+    require_curator,
+    require_role,
+    require_viewer,
+)
 
 
 def get_paginated_query(
@@ -27,39 +35,16 @@ def get_paginated_query(
     return stmt
 
 
-_http_bearer = HTTPBearer(auto_error=False)
+require_admin_key = require_admin
 
-
-#: The user recorded in the audit log for requests made with the admin key.
-ADMIN_USER = "admin"
-
-
-async def require_admin_key(
-    credentials: HTTPAuthorizationCredentials | None = Depends(_http_bearer),
-) -> str:
-    """Require the admin bearer token; return the acting user's id.
-
-    The expected token is read from ``ADMIN_API_KEY`` (see ``config.Settings``).
-
-    * Not configured on the server: **403**, so admin routes are never exposed
-      on an unconfigured deployment.
-    * No token sent: **401** with ``WWW-Authenticate: Bearer``.
-    * Wrong token: **403**.
-    """
-    from config import get_settings
-
-    settings = get_settings()
-    if not settings.admin_api_key:
-        raise HTTPException(
-            status_code=403,
-            detail="Admin API key is not configured on this server.",
-        )
-    if credentials is None:
-        raise HTTPException(
-            status_code=401,
-            detail="Missing admin API key.",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-    if not secrets.compare_digest(credentials.credentials, settings.admin_api_key):
-        raise HTTPException(status_code=403, detail="Invalid admin API key.")
-    return ADMIN_USER
+__all__ = [
+    "ADMIN_USER",
+    "Principal",
+    "current_user",
+    "get_paginated_query",
+    "require_admin",
+    "require_admin_key",
+    "require_curator",
+    "require_role",
+    "require_viewer",
+]

@@ -2,6 +2,7 @@
 
 import { project } from "@/project.config";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { useEffect, useState } from "react";
 import { Sun, Moon } from "lucide-react";
@@ -9,10 +10,29 @@ import { Sun, Moon } from "lucide-react";
 export default function Navbar() {
   const { resolvedTheme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
+  const [user, setUser] = useState<{ username: string; role: string } | null>(null);
+  const router = useRouter();
+  const linkClass =
+    "text-sm font-medium text-gray-600 dark:text-gray-300 hover:text-indigo-500 dark:hover:text-cyan-400 transition-colors";
 
   useEffect(() => {
     setMounted(true);
+    const load = () =>
+      fetch("/api/auth/me")
+        .then((res) => (res.ok ? res.json() : null))
+        .then(setUser)
+        .catch(() => setUser(null));
+    load();
+    window.addEventListener("studybase:auth", load);
+    return () => window.removeEventListener("studybase:auth", load);
   }, []);
+
+  async function logout() {
+    await fetch("/api/auth/logout", { method: "POST" });
+    setUser(null);
+    router.push("/");
+    router.refresh();
+  }
 
   return (
     <nav className="sticky top-0 z-50 w-full border-b border-gray-200 dark:border-gray-800 bg-white/80 dark:bg-gray-950/80 backdrop-blur-sm">
@@ -39,6 +59,22 @@ export default function Navbar() {
             >
               About
             </Link>
+
+            {/* Login state: curators and admins see the curation dashboard */}
+            {user && user.role !== "viewer" && (
+              <Link href="/admin/curation" className={linkClass}>
+                Curation
+              </Link>
+            )}
+            {user ? (
+              <button onClick={logout} className={linkClass} title={`${user.username} (${user.role})`}>
+                Log out
+              </button>
+            ) : (
+              <Link href="/login" className={linkClass}>
+                Log in
+              </Link>
+            )}
 
             {/* Theme Toggle */}
             {mounted && (

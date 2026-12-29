@@ -14,9 +14,11 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+import auth
 import db_migrate
 import packkit
 from config import Settings, get_settings
+from database import get_sessionmaker
 from deps import ADMIN_USER, get_paginated_query, require_admin_key
 from routers import (
     audit_logs,
@@ -31,7 +33,9 @@ from routers import (
     search,
     studies,
     trajectory,
+    users,
 )
+from routers import auth as auth_routes
 
 # Re-exported for callers that import them from main (tests override
 # require_admin_key through app.dependency_overrides).
@@ -49,6 +53,9 @@ async def lifespan(_app: FastAPI):
         )
     if settings.auto_migrate:
         await asyncio.to_thread(db_migrate.upgrade_head, settings.database_url)
+        # jwt mode: create the first admin from ADMIN_USERNAME / ADMIN_PASSWORD.
+        async with get_sessionmaker()() as session:
+            await auth.ensure_admin(session, settings)
     yield
 
 
@@ -76,6 +83,8 @@ def build_app(settings: Settings) -> FastAPI:
         audit_logs,
         packs,
         manifest,
+        auth_routes,
+        users,
     ):
         application.include_router(module.router)
     # Routers contributed by the enabled packs.
