@@ -22,7 +22,7 @@ flowchart LR
 ## Prerequisites
 
 ```bash
-pip install -r apps/api/requirements.txt
+pip install -e "apps/api[postgres]"
 ```
 
 The ingestion script connects **directly to PostgreSQL** via the `DATABASE_URL` environment variable. The API server does not need to be running for ingestion.

@@ -156,8 +156,10 @@ cd apps/api
 # Create a virtual environment:
 python -m venv .venv && source .venv/bin/activate
 
-# Install dependencies:
-pip install -r requirements.txt
+# Install dependencies (the postgres extra adds the asyncpg driver):
+pip install -e ".[postgres]"
+# or, with uv and the committed lock file:
+# uv sync --extra postgres
 
 # Configure database (copy and edit as needed):
 cp .env.example .env  # or export DATABASE_URL directly
@@ -189,7 +191,7 @@ npm run dev
 
 ```bash
 cd apps/api
-pip install -r requirements.txt
+pip install -e ".[dev]"   # or: uv sync --extra dev
 pytest
 ```
 

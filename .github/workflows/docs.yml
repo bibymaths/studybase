@@ -38,7 +38,7 @@ jobs:
             pymdown-extensions
 
       - name: Install API dependencies (for mkdocstrings introspection)
-        run: pip install -r apps/api/requirements.txt
+        run: pip install -e "apps/api"
 
       - name: Build and deploy to GitHub Pages
         run: mkdocs gh-deploy --force --clean --verbose

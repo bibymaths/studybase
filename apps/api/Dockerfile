@@ -1,9 +1,13 @@
-FROM python:3.11-slim
+FROM python:3.12-slim
+
+COPY --from=ghcr.io/astral-sh/uv:0.14 /uv /bin/uv
 
 WORKDIR /app
 
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# Install the locked dependencies first, so this layer is cached between code changes.
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-dev --extra postgres --no-install-project
+ENV PATH="/app/.venv/bin:${PATH}"
 
 COPY . .
 
