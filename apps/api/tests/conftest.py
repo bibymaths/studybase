@@ -1,5 +1,12 @@
 """Shared test fixtures."""
 
+import os
+
+# Tests never read a developer's .env files (infra/.env, apps/api/.env): they
+# run on the defaults plus what each test sets.  Must be set before config
+# is imported.
+os.environ.setdefault("ENV_FILE", "")
+
 import asyncio
 import os
 import sys

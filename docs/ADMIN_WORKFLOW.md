@@ -24,7 +24,7 @@ From the **repository root**, run the managed start-up script.
 This builds Docker images if necessary, then starts **all four services** in detached mode: the PostgreSQL database (`db`), the MinIO object store (`minio`), the FastAPI backend (`api`), and the Next.js web frontend (`web`).
 
 ```bash
-./docker_up.sh
+./infra/docker/docker_up.sh
 ```
 
 You should see output similar to:
@@ -49,7 +49,7 @@ Ports claimed by the stack:
 | FastAPI (`api`) | 8000 |
 | Next.js (`web`) | 3000 |
 
-> **Note for developers (hot-reloading):** `./docker_up.sh` starts the Next.js frontend in a container on port 3000. If you want local hot-reloading instead, stop the containerised web service first (`docker compose -f infra/docker-compose.yml stop web`), then run `cd apps/web && npm run dev` in a separate terminal. For routine curation the containerised web at `http://localhost:3000` is sufficient.
+> **Note for developers (hot-reloading):** `./infra/docker/docker_up.sh` starts the Next.js frontend in a container on port 3000. If you want local hot-reloading instead, stop the containerised web service first (`docker compose -f infra/docker-compose.yml stop web`), then run `cd apps/web && npm run dev` in a separate terminal. For routine curation the containerised web at `http://localhost:3000` is sufficient.
 
 ### 1.2 Pre-Work Health Checks
 
@@ -72,7 +72,7 @@ Expected response:
 
 **Verify the Next.js frontend is running:**
 
-Open `http://localhost:3000` in your browser. You should see the web application load without errors. If the page fails to load, check that `./docker_up.sh` completed successfully and that the API health check above returns `{ "status": "ok" }` before proceeding.
+Open `http://localhost:3000` in your browser. You should see the web application load without errors. If the page fails to load, check that `./infra/docker/docker_up.sh` completed successfully and that the API health check above returns `{ "status": "ok" }` before proceeding.
 
 ---
 
@@ -87,7 +87,7 @@ When the stack is running, the API container uses a Docker volume mounted at `/d
 Open a shell in the API container:
 
 ```bash
-./docker_interactive.sh api
+./infra/docker/docker_interactive.sh api
 ```
 
 Inside the container, create a dedicated directory under `/data/storage` using a clear, slug-friendly name that matches the study's primary accession:
@@ -186,7 +186,7 @@ Every filename listed in `file_resources` inside the manifest **must** exist as 
 Run the ingestion script **inside the API container** (where the database connection and storage volume are already configured). If you exited the container shell earlier, re-enter it first:
 
 ```bash
-./docker_interactive.sh api
+./infra/docker/docker_interactive.sh api
 ```
 
 Then, inside the container:
@@ -273,7 +273,7 @@ Common mistakes:
 If data looks wrong on the frontend (missing rows, garbled values), drop directly into `psql` to query the live database:
 
 ```bash
-./docker_interactive.sh postgres
+./infra/docker/docker_interactive.sh postgres
 ```
 
 Useful queries once inside `psql`:
@@ -305,21 +305,21 @@ LIMIT 20;
 **Tail the live API logs** to catch `500 Internal Server Error` tracebacks:
 
 ```bash
-./docker_logs.sh api
+./infra/docker/docker_logs.sh api
 ```
 
-Use `./docker_logs.sh db` for PostgreSQL logs or `./docker_logs.sh web` for Next.js logs. Press `Ctrl-C` to stop following.
+Use `./infra/docker/docker_logs.sh db` for PostgreSQL logs or `./infra/docker/docker_logs.sh web` for Next.js logs. Press `Ctrl-C` to stop following.
 
 **Open an interactive shell inside the API container** (e.g. to inspect the file system or run a one-off Python snippet):
 
 ```bash
-./docker_interactive.sh api
+./infra/docker/docker_interactive.sh api
 ```
 
 **Open an interactive shell inside the database container:**
 
 ```bash
-./docker_interactive.sh db
+./infra/docker/docker_interactive.sh db
 ```
 
 ---
@@ -331,7 +331,7 @@ Use `./docker_logs.sh db` for PostgreSQL logs or `./docker_logs.sh web` for Next
 > **Before shutting down, always run the backup script.** Skipping this step risks losing a full day of curation work.
 
 ```bash
-./backup.sh
+./infra/docker/backup.sh
 ```
 
 This script:
@@ -351,7 +351,7 @@ ls -lh backups/ | tail -5
 Once the backup is confirmed, stop all containers and remove networks. **Data volumes are preserved.**
 
 ```bash
-./docker_down.sh
+./infra/docker/docker_down.sh
 ```
 
 ---
@@ -361,7 +361,7 @@ Once the backup is confirmed, stop all containers and remove networks. **Data vo
 > **🚨 WARNING: The following command is IRREVERSIBLE. Run it only if you intend to wipe the entire platform and start completely from scratch.**
 
 ```bash
-./docker_purge.sh
+./infra/docker/docker_purge.sh
 ```
 
 **This will permanently and irrecoverably delete:**
@@ -373,7 +373,7 @@ Once the backup is confirmed, stop all containers and remove networks. **Data vo
 
 The script will prompt you to type `I UNDERSTAND` before proceeding. There is no undo.
 
-**Only use `./docker_purge.sh` when:**
+**Only use `./infra/docker/docker_purge.sh` when:**
 
 - You need to reset a corrupted or irrecoverable database volume.
 - You are intentionally rebuilding the platform from a clean state.
@@ -382,14 +382,14 @@ The script will prompt you to type `I UNDERSTAND` before proceeding. There is no
 After a purge, rebuild the stack with:
 
 ```bash
-./docker_up.sh
+./infra/docker/docker_up.sh
 ```
 
 ---
 
 ## 6. Data Lifecycle & System Maintenance
 
-This section documents the four operational maintenance scripts. Run all commands **inside the API container** (enter with `./docker_interactive.sh api`) unless noted otherwise.
+This section documents the four operational maintenance scripts. Run all commands **inside the API container** (enter with `./infra/docker/docker_interactive.sh api`) unless noted otherwise.
 
 ---
 
@@ -469,7 +469,7 @@ To confirm, type the exact study_id (7): 7
 [INFO] delete_study: Phase 2 complete — 3 physical file(s) deleted.
 ```
 
-**Always run `./backup.sh` before deleting a study.**
+**Always run `./infra/docker/backup.sh` before deleting a study.**
 
 ---
 
@@ -525,7 +525,7 @@ The script lives in the **repository root** and is run from the **host** (not in
 **Standard run — update query planner statistics (no exclusive locks; does not block normal traffic):**
 
 ```bash
-./optimize_db.sh
+./infra/docker/optimize_db.sh
 ```
 
 This runs `VACUUM ANALYZE;` which refreshes planner statistics. It does not take exclusive locks and does not block normal reads or writes, making it safe to run while the platform is under load.
@@ -533,14 +533,14 @@ This runs `VACUUM ANALYZE;` which refreshes planner statistics. It does not take
 **Deep run — physically rewrite tables and return space to OS:**
 
 ```bash
-./optimize_db.sh --deep
+./infra/docker/optimize_db.sh --deep
 ```
 
 This runs `VACUUM FULL;`, which **acquires an exclusive lock on each table** — the database will be unresponsive for the duration. The script warns you and requires you to type `I UNDERSTAND` before proceeding. Schedule this during a maintenance window.
 
 > **Recommended schedule:**
-> - `./optimize_db.sh` — monthly (or after any batch deletion)
-> - `./optimize_db.sh --deep` — quarterly, during a maintenance window, after deleting a large volume of measurements
+> - `./infra/docker/optimize_db.sh` — monthly (or after any batch deletion)
+> - `./infra/docker/optimize_db.sh --deep` — quarterly, during a maintenance window, after deleting a large volume of measurements
 
 **Environment overrides:**
 

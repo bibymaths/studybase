@@ -6,7 +6,8 @@
  * links are not shown.
  */
 export const project = {
-  name: "Studybase",
+  // PROJECT_NAME in infra/.env overrides this.
+  name: process.env.NEXT_PUBLIC_PROJECT_NAME || "Studybase",
   description: "A data catalogue for multi-omics studies",
   docsUrl: "https://bibymaths.github.io/studybase/",
   author: "Abhinav Mishra",
@@ -21,4 +22,4 @@ export const project = {
     twitter: "https://twitter.com/shadytoyou",
     linkedin: "https://linkedin.com/in/bibymaths",
   },
-} as const;
+};

@@ -3,6 +3,9 @@
 # tagged with the current UTC timestamp, written into the backups/ directory.
 set -euo pipefail
 
+# Paths below are relative to the repository root.
+cd "$(dirname "${BASH_SOURCE[0]}")/../.."
+
 # ---------------------------------------------------------------------------
 # Colour helpers
 # ---------------------------------------------------------------------------

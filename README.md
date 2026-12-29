@@ -194,7 +194,7 @@ pip install -e ".[postgres]"
 # uv sync --extra postgres
 
 # Configure database (copy and edit as needed):
-cp .env.example .env  # or export DATABASE_URL directly
+cp ../../infra/.env.example ../../infra/.env  # optional; or export DATABASE_URL
 
 # Start the API:
 uvicorn main:app --reload
@@ -238,6 +238,12 @@ ruff check .
 
 ## Infrastructure Scripts
 
+The shell scripts in `infra/docker/` drive the Docker Compose stack and need
+Docker; run them from anywhere (they work from the repository root). Without
+Docker, use the Python equivalents on the configured database (SQLite or
+PostgreSQL): `python apps/api/scripts/backup_db.py` and
+`python apps/api/scripts/optimize_db.py`.
+
 A set of production-grade Bash scripts lives in the **repository root** for common Docker Compose operations. All scripts use `#!/usr/bin/env bash`, `set -euo pipefail`, and colour-coded output (green = INFO, yellow = WARN, red = ERROR).
 
 Make all scripts executable after cloning:
@@ -251,7 +257,7 @@ chmod +x *.sh
 Builds all images and starts every service in detached mode.
 
 ```bash
-./docker_up.sh
+./infra/docker/docker_up.sh
 ```
 
 ### `docker_down.sh` — Stop the stack
@@ -259,7 +265,7 @@ Builds all images and starts every service in detached mode.
 Stops and removes containers and networks. **Data volumes are preserved.**
 
 ```bash
-./docker_down.sh
+./infra/docker/docker_down.sh
 ```
 
 ### `docker_interactive.sh` — Drop into a container shell
@@ -268,11 +274,11 @@ Opens an interactive shell (or `psql` prompt) inside a named service container.
 Falls back from `bash` to `sh` automatically for alpine-based images.
 
 ```bash
-./docker_interactive.sh api       # bash/sh inside the FastAPI container
-./docker_interactive.sh web       # bash/sh inside the Next.js container
-./docker_interactive.sh db        # bash/sh inside the PostgreSQL container
-./docker_interactive.sh postgres  # psql prompt inside the PostgreSQL container
-./docker_interactive.sh minio     # bash/sh inside the MinIO container
+./infra/docker/docker_interactive.sh api       # bash/sh inside the FastAPI container
+./infra/docker/docker_interactive.sh web       # bash/sh inside the Next.js container
+./infra/docker/docker_interactive.sh db        # bash/sh inside the PostgreSQL container
+./infra/docker/docker_interactive.sh postgres  # psql prompt inside the PostgreSQL container
+./infra/docker/docker_interactive.sh minio     # bash/sh inside the MinIO container
 ```
 
 ### `backup.sh` — Database backup
@@ -281,7 +287,7 @@ Runs `pg_dump` inside the `db` container and writes a compressed archive to the
 `backups/` directory, tagged with the current UTC timestamp.
 
 ```bash
-./backup.sh
+./infra/docker/backup.sh
 # → backups/backup_20260325T213000Z.sql.gz
 ```
 
@@ -300,7 +306,7 @@ Pulls the latest `main` branch, rebuilds images, brings the stack up in detached
 mode, and waits for the database to become ready using `pg_isready`.
 
 ```bash
-./deploy.sh
+./infra/docker/deploy.sh
 ```
 
 > **Note:** `seed.py` is a local-development tool only. For production schema
@@ -322,7 +328,7 @@ Stops the stack, force-pulls all upstream base images (`postgres:14`,
 image with `--no-cache --pull`.
 
 ```bash
-./docker_update.sh
+./infra/docker/docker_update.sh
 ```
 
 ### `docker_purge.sh` — ⚠ Destroy all data (DANGER)
@@ -334,7 +340,7 @@ The script will not proceed until you type **`I UNDERSTAND`** at the prompt.
 Any other input aborts immediately without making any changes.
 
 ```bash
-./docker_purge.sh
+./infra/docker/docker_purge.sh
 ```
 
 ### `optimize_db.sh` — PostgreSQL VACUUM helper
@@ -343,10 +349,10 @@ Drops into the running Postgres container and optimises the database.
 
 ```bash
 # Standard: update query-planner statistics (no exclusive locks; does not block normal traffic)
-./optimize_db.sh
+./infra/docker/optimize_db.sh
 
 # Deep: rewrite tables and return reclaimed space to OS (acquires exclusive locks — use during maintenance window)
-./optimize_db.sh --deep
+./infra/docker/optimize_db.sh --deep
 ```
 
 Override defaults via environment variables:
@@ -362,7 +368,7 @@ Override defaults via environment variables:
 
 ### Data Lifecycle Scripts (`apps/api/scripts/`)
 
-Three Python scripts manage the lifecycle of ingested studies. Run them **inside the API container** (`./docker_interactive.sh api`).
+Three Python scripts manage the lifecycle of ingested studies. Run them **inside the API container** (`./infra/docker/docker_interactive.sh api`).
 
 | Script | Purpose |
 |--------|---------|

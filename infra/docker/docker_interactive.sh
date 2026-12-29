@@ -9,6 +9,9 @@
 #   ./docker_interactive.sh db        → shell inside the 'db' container
 set -euo pipefail
 
+# Paths below are relative to the repository root.
+cd "$(dirname "${BASH_SOURCE[0]}")/../.."
+
 # ---------------------------------------------------------------------------
 # Colour helpers
 # ---------------------------------------------------------------------------

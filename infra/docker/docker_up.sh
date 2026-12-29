@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# docker_down.sh – stop and remove the Docker Compose stack containers and networks.
-# Data volumes are preserved. Use docker_purge.sh to also remove volumes.
+# docker_up.sh – build and start the full Docker Compose stack in detached mode.
 set -euo pipefail
+
+# Paths below are relative to the repository root.
+cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
 # ---------------------------------------------------------------------------
 # Colour helpers
@@ -28,7 +30,8 @@ if ! command -v docker &>/dev/null; then
   exit 1
 fi
 
-warn "Stopping and removing containers and networks (volumes are preserved)."
-docker compose -f "${COMPOSE_FILE}" down
+info "Building images and starting the stack …"
+docker compose -f "${COMPOSE_FILE}" up -d --build
 
-info "Stack is down."
+info "Stack is up. Running containers:"
+docker compose -f "${COMPOSE_FILE}" ps

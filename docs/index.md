@@ -37,7 +37,7 @@ Secondary capabilities — full-text search, cross-study feature trajectory retr
 ```bash
 git clone https://github.com/bibymaths/studybase.git
 cd studybase
-cp apps/api/.env.example apps/api/.env   # fill in DATABASE_URL, ADMIN_API_KEY, etc.
+cp infra/.env.example infra/.env   # optional: DATABASE_URL, ADMIN_API_KEY, PACKS, ...
 ```
 
 ### 2. Start the full stack

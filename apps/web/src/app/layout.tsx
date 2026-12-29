@@ -2,10 +2,11 @@ import './globals.css';
 import { ReactNode } from 'react';
 import Providers from './providers';
 import Navbar from '@/components/layout/Navbar';
+import { project } from '@/project.config';
 
 export const metadata = {
-  title: 'Studybase',
-  description: 'Studybase: a data catalogue for multi-omics studies',
+  title: project.name,
+  description: `${project.name}: ${project.description.toLowerCase()}`,
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
