@@ -22,7 +22,7 @@ from main import app
 #
 # TEST_DATABASE_URL selects another backend (CI runs the suite on PostgreSQL
 # too).  Unset, the suite runs on in-memory SQLite and needs nothing else.
-TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL", "sqlite+aiosqlite:///:memory:")
+TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL") or "sqlite+aiosqlite:///:memory:"
 IS_SQLITE = TEST_DATABASE_URL.startswith("sqlite")
 
 

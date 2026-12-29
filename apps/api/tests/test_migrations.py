@@ -26,8 +26,8 @@ REPO_DIR = API_DIR.parent.parent
 
 @pytest.fixture
 def migration_url(tmp_path) -> str:
-    return os.environ.get(
-        "MIGRATION_TEST_DATABASE_URL", f"sqlite+aiosqlite:///{tmp_path / 'migrations.db'}"
+    return os.environ.get("MIGRATION_TEST_DATABASE_URL") or (
+        f"sqlite+aiosqlite:///{tmp_path / 'migrations.db'}"
     )
 
 
