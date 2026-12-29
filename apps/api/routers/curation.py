@@ -19,18 +19,28 @@ from deps import require_admin_key
 router = APIRouter()
 
 
-# Ontology keys that are expected to be filled in for a "complete" study.
-# The completeness score is the fraction of these keys that are present and
-# non-null in the study's ``ontology`` JSONB column.
-_ONTOLOGY_EXPECTED_KEYS: frozenset = frozenset({"ncbi_taxon_id", "disease", "tissue", "cell_type"})
+# What a "complete" study's ontology describes, and the keys that may hold
+# each: the manifest's (disease_mondo, tissue_bto, cell_type_cl) and the plain
+# names curators may have used (disease, tissue, cell_type).  The score is the
+# fraction of these concepts with at least one non-null key.
+_ONTOLOGY_CONCEPTS: dict[str, tuple[str, ...]] = {
+    "taxon": ("ncbi_taxon_id",),
+    "disease": ("disease_mondo", "disease"),
+    "tissue": ("tissue_bto", "tissue"),
+    "cell_type": ("cell_type_cl", "cell_type"),
+}
+#: Every key that counts (kept for importers of the old name).
+_ONTOLOGY_EXPECTED_KEYS: frozenset = frozenset(k for ks in _ONTOLOGY_CONCEPTS.values() for k in ks)
 
 
 def _ontology_completeness(ontology: dict | None) -> float:
     """Return a completeness score in [0.0, 1.0] for the given ontology dict."""
     if not ontology:
         return 0.0
-    present = sum(1 for k in _ONTOLOGY_EXPECTED_KEYS if k in ontology and ontology[k] is not None)
-    return round(present / len(_ONTOLOGY_EXPECTED_KEYS), 2)
+    present = sum(
+        1 for keys in _ONTOLOGY_CONCEPTS.values() if any(ontology.get(k) is not None for k in keys)
+    )
+    return round(present / len(_ONTOLOGY_CONCEPTS), 2)
 
 
 @router.get("/admin/curation", response_model=dict[str, Any])

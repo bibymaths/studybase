@@ -234,7 +234,7 @@ curl -X PATCH \
   http://localhost:8000/admin/studies/1/ontology
 ```
 
-Ontology completeness is scored on the presence of four keys: `ncbi_taxon_id`, `disease`, `tissue`, and `cell_type`. The score (0.0–1.0) is returned in the `StudyCurationRow.ontology_completeness` field.
+Ontology completeness is the fraction of four concepts that have a non-null value: taxon (`ncbi_taxon_id`), disease (`disease_mondo` or `disease`), tissue (`tissue_bto` or `tissue`) and cell type (`cell_type_cl` or `cell_type`). The score (0.0–1.0) is returned in the `StudyCurationRow.ontology_completeness` field.
 
 ---
 
