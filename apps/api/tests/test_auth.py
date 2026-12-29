@@ -355,7 +355,9 @@ async def test_bootstrap_creates_the_first_admin_once(db_session, auth_env):
         await db_session.execute(select(models.User).where(models.User.username == "firstadmin"))
     ).scalar_one()
     assert user.role == "admin"
-    assert user.created_at <= datetime.now(UTC).replace(tzinfo=None)
+    # PostgreSQL returns TIMESTAMPTZ values with a timezone, SQLite without one.
+    created = user.created_at.replace(tzinfo=None)
+    assert created <= datetime.now(UTC).replace(tzinfo=None)
 
 
 def test_create_user_script(tmp_path):

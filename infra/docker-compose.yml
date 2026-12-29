@@ -19,8 +19,10 @@ services:
 
   # Optional S3-compatible object storage, for STORAGE_BACKEND=s3 with
   # S3_ENDPOINT_URL=http://minio:9000.  Starts on request:  docker compose --profile s3 up
+  # MinIO no longer publishes container images: set MINIO_IMAGE to an image you
+  # have (a mirror, or an S3-compatible server that takes the same arguments).
   minio:
-    image: minio/minio
+    image: ${MINIO_IMAGE:-minio/minio}
     profiles: ["s3"]
     environment:
       MINIO_ACCESS_KEY: minioadmin
