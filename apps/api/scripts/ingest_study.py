@@ -20,6 +20,7 @@ Exit codes:
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import os
@@ -37,8 +38,10 @@ _API_DIR = Path(__file__).resolve().parent.parent
 if str(_API_DIR) not in sys.path:
     sys.path.insert(0, str(_API_DIR))
 
+import db_migrate  # noqa: E402 (needs the sys.path entry above)
 import models  # noqa: E402 (needs the sys.path entry above)
 import packkit  # noqa: E402 (needs the sys.path entry above)
+import storage  # noqa: E402 (needs the sys.path entry above)
 from config import get_settings  # noqa: E402 (needs the sys.path entry above)
 from database import create_engine_for  # noqa: E402 (needs the sys.path entry above)
 from manifest_schema import StudyManifest  # noqa: E402 (needs the sys.path entry above)
@@ -115,6 +118,26 @@ def assert_physical_files_exist(study_dir: Path, manifest: StudyManifest) -> Non
     logger.info("All %d declared file(s) verified on disk.", len(manifest.file_resources))
 
 
+def file_checksums(study_dir: Path, manifest: StudyManifest) -> dict[str, str]:
+    """MD5 of every declared file; ValueError if one differs from its checksum_md5."""
+    checksums: dict[str, str] = {}
+    mismatches: list[str] = []
+    for fr in manifest.file_resources:
+        digest = hashlib.md5()
+        with open(study_dir / fr.filename, "rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                digest.update(chunk)
+        checksums[fr.filename] = digest.hexdigest()
+        if fr.checksum_md5 and fr.checksum_md5.lower() != checksums[fr.filename]:
+            mismatches.append(
+                f"  - {fr.filename}: manifest says {fr.checksum_md5}, "
+                f"file is {checksums[fr.filename]}"
+            )
+    if mismatches:
+        raise ValueError("Checksum mismatch:\n" + "\n".join(mismatches))
+    return checksums
+
+
 def validate_matrix_csv(matrix_path: Path) -> pd.DataFrame:
     """
     Load and validate a matrix CSV file.
@@ -168,6 +191,8 @@ async def ingest_study(
     manifest: StudyManifest,
     session: AsyncSession,
     validated_matrices: dict[str, pd.DataFrame],
+    checksums: dict[str, str] | None = None,
+    store: storage.Storage | None = None,
 ) -> dict:
     """
     Insert a single study (and all its datasets) into the database.
@@ -178,6 +203,9 @@ async def ingest_study(
     ``validated_matrices`` maps dataset matrix filename → pre-validated DataFrame
     from the preflight step, so we do not re-read or re-parse the CSVs.
 
+    The declared files are copied into the configured storage under
+    ``studies/<study id>/``; if the transaction fails, the copies are removed.
+
     Returns a summary dict with counts of inserted rows.
     """
     summary: dict = {
@@ -187,6 +215,9 @@ async def ingest_study(
         "total_samples": 0,
         "total_measurements": 0,
     }
+    store = store or storage.get_storage()
+    checksums = checksums if checksums is not None else file_checksums(study_dir, manifest)
+    stored_keys: list[str] = []
 
     try:
         # ------------------------------------------------------------------
@@ -214,12 +245,16 @@ async def ingest_study(
         file_id_by_name: dict[str, int] = {}
         for fr in manifest.file_resources:
             file_path = study_dir / fr.filename
-            size_bytes = file_path.stat().st_size if file_path.exists() else None
+            key = f"studies/{study_row.id}/{fr.filename}"
+            with open(file_path, "rb") as fh:
+                store.put(key, fh)
+            stored_keys.append(key)
             file_row = models.File(
                 dataset_id=None,
-                path=str(file_path.resolve()),
+                path=key,
                 file_type=fr.file_type,
-                size_bytes=size_bytes,
+                size_bytes=file_path.stat().st_size,
+                checksum=checksums[fr.filename],
                 description=fr.description,
             )
             session.add(file_row)
@@ -252,6 +287,11 @@ async def ingest_study(
             "Error during ingestion – rolling back transaction:\n%s", traceback.format_exc()
         )
         await session.rollback()
+        for key in stored_keys:
+            try:
+                store.delete(key)
+            except Exception:  # noqa: BLE001 - best effort; audit_storage reports leftovers
+                logger.warning("Could not remove %s from storage after the rollback.", key)
         raise
 
     return summary
@@ -432,6 +472,13 @@ async def main(study_dir_str: str) -> None:
         logger.critical("Physical file assertion failed: %s", exc)
         sys.exit(1)
 
+    # Step 2b: Checksums (fail before any write when a declared checksum differs).
+    try:
+        checksums = file_checksums(study_dir, manifest)
+    except ValueError as exc:
+        logger.critical("%s", exc)
+        sys.exit(1)
+
     # Step 3: Validate all matrix CSVs up-front (fail fast before any DB write).
     # Store the validated DataFrames so ingest_study can reuse them without
     # re-reading or re-parsing the same files.
@@ -451,12 +498,18 @@ async def main(study_dir_str: str) -> None:
         logger.critical("%s", exc)
         sys.exit(2)
 
+    # Bring the schema up to date first, as the API does at start-up.
+    if get_settings().auto_migrate:
+        db_migrate.upgrade_head(db_url)
+
     engine = create_engine_for(db_url, echo=False)
     maker = async_sessionmaker(bind=engine, expire_on_commit=False, class_=AsyncSession)
 
     try:
         async with maker() as session:
-            summary = await ingest_study(study_dir, manifest, session, validated_matrices)
+            summary = await ingest_study(
+                study_dir, manifest, session, validated_matrices, checksums=checksums
+            )
     except Exception as exc:
         logger.critical("Ingestion aborted due to database error: %s", exc)
         await engine.dispose()

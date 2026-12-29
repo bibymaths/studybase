@@ -65,6 +65,28 @@ jobs:
       - run: uv sync --frozen --extra dev --extra postgres --python ${{ matrix.python }}
       - run: uv run pytest -q
 
+  api-storage-minio:
+    name: API – storage on MinIO
+    runs-on: ubuntu-latest
+    env:
+      STORAGE_TEST_S3_ENDPOINT: http://localhost:9000
+    defaults:
+      run:
+        working-directory: apps/api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.14.0"
+      - name: Start MinIO
+        run: |
+          docker run -d --name minio -p 9000:9000 \
+            -e MINIO_ROOT_USER=minioadmin -e MINIO_ROOT_PASSWORD=minioadmin \
+            minio/minio server /data
+          for i in $(seq 1 30); do curl -sf http://localhost:9000/minio/health/live && break; sleep 1; done
+      - run: uv sync --frozen --extra dev --extra s3 --python 3.12
+      - run: uv run pytest -q tests/test_storage.py
+
   api-core-only:
     name: API – core alone (PACKS=none)
     runs-on: ubuntu-latest

@@ -6,7 +6,7 @@ WORKDIR /app
 
 # Install the locked dependencies first, so this layer is cached between code changes.
 COPY pyproject.toml uv.lock ./
-RUN uv sync --frozen --no-dev --extra postgres --no-install-project
+RUN uv sync --frozen --no-dev --extra postgres --extra s3 --no-install-project
 ENV PATH="/app/.venv/bin:${PATH}"
 
 COPY . .

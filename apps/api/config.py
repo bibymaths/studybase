@@ -47,7 +47,10 @@ class Settings(BaseSettings):
     # Data-type packs to switch on: "all", "none", or a comma-separated list of
     # names (see docs/packs.md).
     packs: str = "all"
-    # Local directory for uploaded and derived files (the default storage).
+    # Where ingested files are kept: local (STORAGE_DIR) or s3 (S3 / MinIO,
+    # the S3_* settings below; install the "s3" extra).
+    storage_backend: Literal["local", "s3"] = "local"
+    # Local directory for ingested files (STORAGE_BACKEND=local).
     storage_dir: str = "./storage"
     # Who may write (see docs/deployment.md#authentication), as in platform-template:
     #   jwt (default): users with passwords (users table); POST /auth/login
@@ -75,11 +78,15 @@ class Settings(BaseSettings):
     # A dataset whose matrix has more than this percentage of missing values is
     # flagged for curator review after ingest.
     qc_missing_threshold_pct: float = Field(50.0, ge=0, le=100)
-    # S3/MinIO configuration (optional; not used by any code path yet, see #47)
+    # STORAGE_BACKEND=s3.  S3_ENDPOINT_URL for MinIO (e.g. http://localhost:9000);
+    # unset for AWS.  Credentials may also come from the usual AWS settings.
     s3_endpoint_url: str | None = None
     s3_access_key_id: str | None = None
     s3_secret_access_key: str | None = None
     s3_bucket_name: str | None = None
+    s3_region: str | None = None
+    # Key prefix inside the bucket, e.g. a deployment name.
+    s3_prefix: str = ""
 
     model_config = SettingsConfigDict(env_file=env_files(), extra="ignore")
 

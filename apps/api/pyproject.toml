@@ -24,7 +24,11 @@ dependencies = [
 [project.optional-dependencies]
 # Driver for DATABASE_URL=postgresql+asyncpg://...
 postgres = ["asyncpg>=0.29"]
+# STORAGE_BACKEND=s3: S3 or MinIO.
+s3 = ["boto3>=1.34"]
 dev = [
+    # In-process S3 fake for the storage tests (no MinIO needed).
+    "moto[s3]>=5.0",
     "pytest>=8.2",
     "pytest-asyncio>=0.23.6",
     "httpx>=0.27",

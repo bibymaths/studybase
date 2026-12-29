@@ -14,7 +14,7 @@ The script cross-references the filesystem against the database:
     (orphans).
 
 With ``--clean-orphans``, prompts the operator for confirmation, then
-permanently deletes all orphaned files to reclaim disk space.
+permanently deletes the orphaned objects.
 
 Exit codes:
   0 - success (audit completed)
@@ -39,6 +39,7 @@ if str(_API_DIR) not in sys.path:
     sys.path.insert(0, str(_API_DIR))
 
 import models  # noqa: E402 (needs the sys.path entry above)
+import storage  # noqa: E402 (needs the sys.path entry above)
 from config import get_settings  # noqa: E402 (needs the sys.path entry above)
 from database import create_engine_for  # noqa: E402 (needs the sys.path entry above)
 
@@ -64,124 +65,105 @@ def _get_database_url() -> str:
     return os.environ.get("DATABASE_URL") or get_settings().database_url
 
 
-def _get_storage_dir() -> Path:
-    raw = os.environ.get("STORAGE_DIR", "./storage")
-    storage_dir = Path(raw).resolve()
-    if not storage_dir.exists():
-        raise RuntimeError(
-            f"STORAGE_DIR does not exist: {storage_dir}. "
-            "Set the STORAGE_DIR environment variable to the correct path."
-        )
-    return storage_dir
-
-
 # ---------------------------------------------------------------------------
 # Core audit logic
 # ---------------------------------------------------------------------------
 
 
+def _key_for(raw_path: str, store: storage.Storage) -> str | None:
+    """The storage key of a files.path value, or None when it is outside storage.
+
+    Rows from before #47 hold an absolute path; one inside STORAGE_DIR maps to
+    its key, one elsewhere is not managed by the storage (and never deleted).
+    """
+    path = Path(raw_path)
+    if not path.is_absolute():
+        return raw_path
+    if isinstance(store, storage.LocalStorage):
+        try:
+            return path.resolve().relative_to(store.root).as_posix()
+        except ValueError:
+            return None
+    return None
+
+
 async def audit_storage(clean_orphans: bool) -> None:
     db_url = _get_database_url()
-    storage_dir = _get_storage_dir()
+    store = storage.get_storage()
 
     engine = create_engine_for(db_url, echo=False)
     session_factory = async_sessionmaker(bind=engine, expire_on_commit=False, class_=AsyncSession)
-
     try:
         async with session_factory() as session:
-            # ------------------------------------------------------------------ #
-            # Load all registered file paths from the database
-            # ------------------------------------------------------------------ #
             result = await session.execute(select(models.File.path))
-            db_paths: set[Path] = {Path(row[0]).resolve() for row in result.all()}
+            db_rows = [row[0] for row in result.all()]
     finally:
         await engine.dispose()
 
-    logger.info("Loaded %d file path(s) from the database.", len(db_paths))
+    registered: set[str] = set()
+    outside: list[str] = []
+    for raw in db_rows:
+        key = _key_for(raw, store)
+        if key is None:
+            outside.append(raw)
+        else:
+            registered.add(key)
+    stored = set(store.keys())
+    logger.info("Loaded %d file record(s); %d object(s) in storage.", len(db_rows), len(stored))
 
-    # ---------------------------------------------------------------------- #
-    # Recursively scan the storage directory.
-    # Keep the original (non-resolved) path for each file so that if a symlink
-    # is later deleted we remove the symlink itself rather than its target.
-    # Any file whose resolved path escapes STORAGE_DIR (e.g. a symlink pointing
-    # outside the tree) is skipped with a warning.
-    # ---------------------------------------------------------------------- #
-    disk_resolved_to_orig: dict[Path, Path] = {}
-    for p in storage_dir.rglob("*"):
-        if not p.is_file():
-            continue
-        resolved = p.resolve()
-        try:
-            resolved.relative_to(storage_dir)
-        except ValueError:
-            logger.warning(
-                "Skipping file outside storage root (symlink target?): %s -> %s",
-                p,
-                resolved,
-            )
-            continue
-        disk_resolved_to_orig[resolved] = p
-
-    disk_paths_resolved: set[Path] = set(disk_resolved_to_orig.keys())
-
-    logger.info("Found %d file(s) on disk under %s.", len(disk_paths_resolved), storage_dir)
-
-    # ---------------------------------------------------------------------- #
-    # Cross-reference
-    # ---------------------------------------------------------------------- #
-    missing_from_disk = db_paths - disk_paths_resolved
-    orphaned_resolved = disk_paths_resolved - db_paths
-
-    if missing_from_disk:
-        for path in sorted(missing_from_disk):
-            logger.error("DB entry has no corresponding file on disk: %s", path)
-    else:
-        logger.info("No missing files detected (all DB entries exist on disk).")
-
-    if orphaned_resolved:
-        for resolved in sorted(orphaned_resolved):
-            logger.warning("Orphaned file (no DB entry): %s", disk_resolved_to_orig[resolved])
-    else:
-        logger.info("No orphaned files detected (all disk files are registered in DB).")
-
-    logger.info(
-        "Audit summary — missing from disk: %d | orphaned on disk: %d",
-        len(missing_from_disk),
-        len(orphaned_resolved),
-    )
-
-    # ---------------------------------------------------------------------- #
-    # Optional interactive cleanup of orphaned files
-    # ---------------------------------------------------------------------- #
-    if clean_orphans and orphaned_resolved:
-        print()
-        answer = (
-            input(
-                f"Are you sure you want to permanently delete "
-                f"{len(orphaned_resolved)} orphaned file(s)? [yes/no]: "
-            )
-            .strip()
-            .lower()
+    for raw in sorted(outside):
+        exists = Path(raw).is_file()
+        logger.warning(
+            "File record outside storage (not managed%s): %s",
+            "" if exists else ", and missing",
+            raw,
         )
 
-        if answer != "yes":
-            logger.info("Cleanup aborted by operator. No files were deleted.")
-            return
+    missing = sorted(registered - stored)
+    orphans = sorted(stored - registered)
+    for key in missing:
+        logger.error("File record has nothing in storage: %s", key)
+    if not missing:
+        logger.info("No missing files: every record is in storage.")
+    for key in orphans:
+        logger.warning("Orphaned object (no file record): %s", key)
+    if not orphans:
+        logger.info("No orphaned objects in storage.")
+    logger.info(
+        "Audit summary — missing from storage: %d | orphaned in storage: %d | outside storage: %d",
+        len(missing),
+        len(orphans),
+        len(outside),
+    )
 
-        deleted = 0
-        for resolved in sorted(orphaned_resolved):
-            orig_path = disk_resolved_to_orig[resolved]
-            try:
-                orig_path.unlink()
-                deleted += 1
-                logger.info("Deleted orphaned file: %s", orig_path)
-            except OSError as exc:
-                logger.error("Could not delete %s: %s", orig_path, exc)
-
-        logger.info("Deleted %d orphaned file(s).", deleted)
-
-    elif clean_orphans and not orphaned_resolved:
-        logger.info("--clean-orphans flag set, but no orphaned files to remove.")
+    if not clean_orphans:
+        if orphans:
+            logger.info("Dry run: nothing deleted (use --clean-orphans to remove orphans).")
+        return
+    if not orphans:
+        logger.info("--clean-orphans flag set, but no orphaned objects to remove.")
+        return
+    print()
+    answer = (
+        input(
+            f"Are you sure you want to permanently delete {len(orphans)} orphaned object(s)? "
+            "[yes/no]: "
+        )
+        .strip()
+        .lower()
+    )
+    if answer != "yes":
+        logger.info("Cleanup aborted by operator. Nothing was deleted.")
+        return
+    deleted = 0
+    for key in orphans:
+        try:
+            store.delete(key)
+            deleted += 1
+            logger.info("Deleted orphaned object: %s", key)
+        except Exception as exc:  # noqa: BLE001
+            logger.error("Could not delete %s: %s", key, exc)
+    logger.info("Deleted %d orphaned object(s).", deleted)
 
 
 # ---------------------------------------------------------------------------

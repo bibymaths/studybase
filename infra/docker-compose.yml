@@ -17,8 +17,8 @@ services:
       timeout: 5s
       retries: 10
 
-  # Optional S3-compatible object storage.  No code uses S3 yet (see #47), so it
-  # only starts on request:  docker compose --profile s3 up
+  # Optional S3-compatible object storage, for STORAGE_BACKEND=s3 with
+  # S3_ENDPOINT_URL=http://minio:9000.  Starts on request:  docker compose --profile s3 up
   minio:
     image: minio/minio
     profiles: ["s3"]
