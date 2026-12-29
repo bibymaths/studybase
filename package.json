@@ -1,0 +1,18 @@
+{
+  "name": "platform-dev",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "packages/ui",
+    "apps/web"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "npm run dev -w apps/web",
+    "build": "npm run build -w apps/web",
+    "lint": "npm run lint -w apps/web",
+    "typecheck": "npm run typecheck -w apps/web"
+  }
+}

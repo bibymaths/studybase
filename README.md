@@ -174,10 +174,10 @@ DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:5432/bioinfo pytho
 ### Run frontend outside Docker
 
 ```bash
+# Install dependencies from the repository root (npm workspaces:
+# apps/web and packages/ui share one lock file):
+npm ci
 cd apps/web
-
-# Install dependencies:
-npm install
 
 # Create a .env.local file:
 # API_INTERNAL_URL=http://localhost:8000

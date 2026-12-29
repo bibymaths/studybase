@@ -6,10 +6,11 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@bioinfo/ui": "file:../../packages/ui",
+    "@bioinfo/ui": "0.1.0",
     "@tanstack/react-query": "^4.29.10",
     "@tanstack/react-table": "^8.21.3",
     "@tsparticles/react": "3.0.0",
