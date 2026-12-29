@@ -1,6 +1,6 @@
 # Platform Architecture
 
-This page describes the high-level design of BioMedPlatform, including its service boundaries, database schema design, and key architectural decisions.
+This page describes the high-level design of Studybase, including its service boundaries, database schema design, and key architectural decisions.
 
 ---
 
@@ -89,9 +89,17 @@ The Next.js app (`apps/web`) communicates with the FastAPI backend through Next.
 
 | Next.js proxy route | FastAPI endpoint |
 |---|---|
-| `/api/jobs` | `/jobs` |
-| `/api/jobs/[id]` | `/jobs/{id}` |
-| `/api/files/[id]` | `/files/{id}` |
+| `/api/search` | `GET /search` |
+| `/api/search/autocomplete` | `GET /search/autocomplete` |
+| `/api/matrix-proxy` | `GET /datasets/{id}/matrix` |
+| `/api/features/trajectory` | `GET /features/trajectory` |
+| `/api/files/[id]` | `GET /files/{id}` |
+| `/api/admin/curation` | `GET /admin/curation` |
+| `/api/admin/studies/[id]/ontology` | `PATCH /admin/studies/{id}/ontology` |
+| `/api/admin/datasets/[id]/new-version` | `POST /datasets/{id}/new-version` |
+
+Running jobs (pipelines, tools) is not part of this template: that is what its
+sibling template, platform-template, does.
 
 Key frontend components:
 

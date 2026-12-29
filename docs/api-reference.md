@@ -1,6 +1,6 @@
 # API Reference
 
-This page covers two complementary ways to explore the BioMedPlatform API:
+This page covers two complementary ways to explore the Studybase API:
 
 1. **Auto-generated docstring reference** — Python classes and their fields, rendered directly from the source code via `mkdocstrings`.
 2. **Interactive OpenAPI UI** — Live Swagger UI / ReDoc powered by the FastAPI `openapi.json` spec.

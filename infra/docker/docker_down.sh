@@ -1,13 +1,10 @@
 #!/usr/bin/env bash
-# docker_logs.sh – tail (follow) logs from a service in the Compose stack.
-#
-# Usage:
-#   ./docker_logs.sh           → follows the 'api' service logs (default)
-#   ./docker_logs.sh api       → follows the 'api' service logs
-#   ./docker_logs.sh db        → follows the 'db' (PostgreSQL) service logs
-#   ./docker_logs.sh web       → follows the 'web' (Next.js) service logs
-#   ./docker_logs.sh minio     → follows the 'minio' service logs
+# docker_down.sh – stop and remove the Docker Compose stack containers and networks.
+# Data volumes are preserved. Use docker_purge.sh to also remove volumes.
 set -euo pipefail
+
+# Paths below are relative to the repository root.
+cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
 # ---------------------------------------------------------------------------
 # Colour helpers
@@ -25,7 +22,6 @@ error() { echo -e "${RED}[ERROR]${NC} $*" >&2; }
 # Configuration
 # ---------------------------------------------------------------------------
 COMPOSE_FILE="${COMPOSE_FILE:-infra/docker-compose.yml}"
-SERVICE="${1:-api}"
 
 # ---------------------------------------------------------------------------
 # Pre-flight check
@@ -35,5 +31,7 @@ if ! command -v docker &>/dev/null; then
   exit 1
 fi
 
-info "Following logs for service '${SERVICE}' (Ctrl-C to stop) …"
-docker compose -f "${COMPOSE_FILE}" logs -f "${SERVICE}"
+warn "Stopping and removing containers and networks (volumes are preserved)."
+docker compose -f "${COMPOSE_FILE}" down
+
+info "Stack is down."

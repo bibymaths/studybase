@@ -2,10 +2,11 @@ import './globals.css';
 import { ReactNode } from 'react';
 import Providers from './providers';
 import Navbar from '@/components/layout/Navbar';
+import { project } from '@/project.config';
 
 export const metadata = {
-  title: 'ChronosPTM',
-  description: 'High-performance bioinformatics platform for time-series and multi-omics data',
+  title: project.name,
+  description: `${project.name}: ${project.description.toLowerCase()}`,
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

@@ -4,7 +4,7 @@ Dataset QA validation pipeline.
 Computes summary statistics for a time-series measurement matrix and stores
 the results as structured JSONB in the ``dataset_qc_metrics`` column on the
 datasets table.  If the sparsity of the matrix exceeds
-:data:`SPARSITY_THRESHOLD_PCT` (50 %), the dataset ``status`` is set to
+the QC_MISSING_THRESHOLD_PCT setting (default 50 %), the dataset ``status`` is set to
 ``requires_curator_review``; otherwise it is set to ``ok``.
 
 Typical usage::
@@ -23,10 +23,12 @@ import pandas as pd
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import models
+from config import get_settings
 
 logger = logging.getLogger("validate_dataset_qc")
 
 # Sparsity percentage above which a dataset is flagged for curator review.
+#: Default of the QC_MISSING_THRESHOLD_PCT setting (config.Settings).
 SPARSITY_THRESHOLD_PCT: float = 50.0
 
 STATUS_OK = "ok"
@@ -158,8 +160,8 @@ async def run_qc_pipeline(
 
     Fetches the dataset row, computes QA metrics from *matrix_df*, writes the
     metrics to ``dataset_qc_metrics``, and sets ``status`` to
-    ``requires_curator_review`` when sparsity exceeds
-    :data:`SPARSITY_THRESHOLD_PCT`, otherwise ``ok``.
+    ``requires_curator_review`` when sparsity exceeds the
+    QC_MISSING_THRESHOLD_PCT setting (default 50 %), otherwise ``ok``.
 
     Parameters
     ----------
@@ -189,7 +191,8 @@ async def run_qc_pipeline(
 
     qc_metrics = compute_qc_metrics(matrix_df)
     sparsity = qc_metrics["sparsity_pct"]
-    new_status = STATUS_REQUIRES_CURATOR_REVIEW if sparsity > SPARSITY_THRESHOLD_PCT else STATUS_OK
+    threshold = get_settings().qc_missing_threshold_pct
+    new_status = STATUS_REQUIRES_CURATOR_REVIEW if sparsity > threshold else STATUS_OK
 
     dataset = await session.get(models.Dataset, dataset_id)
     if dataset is None:
@@ -205,7 +208,7 @@ async def run_qc_pipeline(
             dataset_id,
             STATUS_REQUIRES_CURATOR_REVIEW,
             sparsity,
-            SPARSITY_THRESHOLD_PCT,
+            threshold,
         )
     else:
         logger.info(

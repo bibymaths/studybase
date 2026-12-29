@@ -1,5 +1,5 @@
 /**
- * Frontend extension templates for the bioinformatics platform.
+ * Frontend extension templates for Studybase.
  *
  * Copy, rename, and adapt these patterns to add new pages, client tables,
  * or ingest modules cleanly.
@@ -43,7 +43,7 @@
 //
 // import Link from 'next/link';
 // import type { ColumnDef } from '@tanstack/react-table';
-// import { DataTable } from '@bioinfo/ui';
+// import { DataTable } from '@studybase/ui';
 //
 // interface MyEntityRow {
 //   id: number;
@@ -111,7 +111,7 @@
 //
 // --- MyEntityDetailClient.tsx (client) ---
 // 'use client';
-// import { RecordTabs } from '@bioinfo/ui';
+// import { RecordTabs } from '@studybase/ui';
 //
 // export default function MyEntityDetailClient({ entity }: { entity: any }) {
 //   return (

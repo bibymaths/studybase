@@ -1,5 +1,5 @@
 """
-Data seeding script for the bioinformatics platform.
+Data seeding script for Studybase.
 
 Generates five highly diverse dummy studies that strictly adhere to the
 Pydantic v2 StudyManifest schema and all database constraints:

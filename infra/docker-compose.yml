@@ -4,7 +4,7 @@ services:
   db:
     image: postgres:14
     environment:
-      POSTGRES_DB: bioinfo
+      POSTGRES_DB: studybase_db
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
 #    ports:
@@ -12,7 +12,7 @@ services:
     volumes:
       - db_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d bioinfo"]
+      test: ["CMD-SHELL", "pg_isready -U postgres -d studybase_db"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -37,8 +37,12 @@ services:
       context: ../apps/api
     # The API applies the Alembic migrations when it starts (AUTO_MIGRATE).
     command: uvicorn main:app --host 0.0.0.0 --port 8000
+    # infra/.env (see infra/.env.example); the values below override it.
+    env_file:
+      - path: .env
+        required: false
     environment:
-      DATABASE_URL: postgresql+asyncpg://postgres:postgres@db:5432/bioinfo
+      DATABASE_URL: postgresql+asyncpg://postgres:postgres@db:5432/studybase_db
       STORAGE_DIR: /data/storage
     volumes:
       - api_storage:/data/storage
@@ -53,13 +57,13 @@ services:
       context: ..
       dockerfile: apps/web/Dockerfile
     command: npm run dev
+    env_file:
+      - path: .env
+        required: false
     environment:
       # Used by Next.js server-side code (API routes, server components).
       # This resolves inside the Docker network.
       API_INTERNAL_URL: http://api:8000
-      # Exposed to the browser. In Docker the API port is forwarded to the
-      # host, so http://localhost:8000 is visible from the browser.
-      NEXT_PUBLIC_API_BASE_URL: http://localhost:8000
     depends_on:
       - api
     ports:

@@ -115,7 +115,44 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: shellcheck --severity=warning *.sh
+      - run: shellcheck --severity=warning infra/docker/*.sh
 
-  # Template check (generate a project with another name, run its tests and
-  # build) is added with the init script, #42.
+  # >>> template-only
+  template:
+    name: Template – init script and a generated project
+    runs-on: ubuntu-latest
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.14.0"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: No stale names outside the template variables
+        run: |
+          ! git grep -n -iE "bio[m]edplatform|bioin[f]o/ui|bioinformatics [d]ata platform|chrono[s]ptm" \
+            -- . ':!release_notes'
+      - name: Init script lint and tests
+        run: |
+          uvx ruff@0.17.8 check scripts && uvx ruff@0.17.8 format --check scripts
+          uvx --from pytest==8.4.2 pytest -q scripts/tests
+      - name: Generate a project with another name
+        run: |
+          git config user.name ci && git config user.email ci@example.invalid
+          python scripts/init_project.py --name "Acme Omics" --slug acme-omics \
+            --author "Ada Lovelace" --email ada@acme.example --repository acme/acme-omics
+      - name: Nothing of the template's names is left
+        run: |
+          ! git grep -n -E "Studybase|studybase|Abhinav|bibymaths" -- . ':!release_notes'
+      - name: The generated project's API tests pass
+        working-directory: apps/api
+        run: uv sync --frozen --extra dev --python 3.12 && uv run pytest -q
+      - name: The generated project's web app builds
+        run: npm ci && npm run build
+  # <<< template-only

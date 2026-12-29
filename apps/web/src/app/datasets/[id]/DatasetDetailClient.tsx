@@ -5,7 +5,7 @@ import TrajectoryGrid from './TrajectoryGrid';
 import DatasetDistributionView from './DatasetDistributionView';
 import BackButton from '@/components/ui/BackButton';
 
-import { DataTable, RecordTabs, MatrixView } from '@bioinfo/ui';
+import { DataTable, RecordTabs, MatrixView } from '@studybase/ui';
 import type { ColumnDef } from '@tanstack/react-table';
 
 interface SampleRow {

@@ -6,6 +6,9 @@
 # The user must explicitly type "I UNDERSTAND" to proceed.
 set -euo pipefail
 
+# Paths below are relative to the repository root.
+cd "$(dirname "${BASH_SOURCE[0]}")/../.."
+
 # ---------------------------------------------------------------------------
 # Colour helpers
 # ---------------------------------------------------------------------------

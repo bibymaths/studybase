@@ -7,6 +7,9 @@
 # adopting a migration framework (e.g. Alembic).
 set -euo pipefail
 
+# Paths below are relative to the repository root.
+cd "$(dirname "${BASH_SOURCE[0]}")/../.."
+
 # ---------------------------------------------------------------------------
 # Colour helpers
 # ---------------------------------------------------------------------------
@@ -26,7 +29,7 @@ COMPOSE_FILE="${COMPOSE_FILE:-infra/docker-compose.yml}"
 GIT_BRANCH="${GIT_BRANCH:-main}"
 DB_SERVICE="${DB_SERVICE:-db}"
 DB_USER="${DB_USER:-postgres}"
-DB_NAME="${DB_NAME:-bioinfo}"
+DB_NAME="${DB_NAME:-studybase_db}"
 
 # ---------------------------------------------------------------------------
 # Pre-flight checks

@@ -2,8 +2,8 @@ import { DottedMap } from "@/registry/magicui/dotted-map";
 import CreatorProfile from "@/components/shared/CreatorProfile";
 
 export const metadata = {
-  title: "About · ChronosPTM",
-  description: "Learn about ChronosPTM — a manifest-driven standardization and normalization layer for analysis-ready multi-omics time-series data",
+  title: "About · Studybase",
+  description: "Learn about Studybase — a manifest-driven standardization and normalization layer for analysis-ready multi-omics time-series data",
 };
 
 export default function AboutPage() {
@@ -23,7 +23,7 @@ export default function AboutPage() {
           <h1 className="text-4xl font-extrabold text-gray-900 dark:text-white sm:text-5xl">
             About{" "}
             <span className="bg-gradient-to-r from-cyan-400 to-indigo-500 bg-clip-text text-transparent">
-              ChronosPTM
+              Studybase
             </span>
           </h1>
           <p className="mt-4 text-gray-500 dark:text-gray-400">
@@ -48,7 +48,7 @@ export default function AboutPage() {
           {/* Why was it needed */}
           <div>
             <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-3">
-              Why ChronosPTM was needed
+              Why Studybase was needed
             </h2>
             <p className="text-gray-600 dark:text-gray-300 leading-relaxed">
               Publicly deposited omics data — RNA-seq count tables, mass-spectrometry
@@ -59,7 +59,7 @@ export default function AboutPage() {
               and measurements across modalities. Computational modeling workflows —
               ODE/PDE systems, machine-learning and deep-learning pipelines — require
               clean, structured, harmonized input with aligned feature–sample–measurement
-              schemas and controlled metadata. ChronosPTM was built to fill this gap:
+              schemas and controlled metadata. Studybase was built to fill this gap:
               a manifest-driven standardization and normalization layer that enforces
               structural consistency, normalizes quantitative values, integrates
               ontology-controlled metadata, and produces a unified schema across all
@@ -73,7 +73,7 @@ export default function AboutPage() {
               Impact on research
             </h2>
             <p className="text-gray-600 dark:text-gray-300 leading-relaxed">
-              ChronosPTM produces analysis-ready datasets in a unified
+              Studybase produces analysis-ready datasets in a unified
               feature–sample–measurement schema with explicit units, measurement types,
               and ontology-controlled metadata — directly consumable by ODE/PDE solvers,
               ML/DL frameworks, and statistical pipelines. Cross-modality alignment
@@ -89,14 +89,14 @@ export default function AboutPage() {
           {/* How to cite */}
           <div>
             <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-3">
-              How to cite ChronosPTM
+              How to cite Studybase
             </h2>
             <p className="text-gray-600 dark:text-gray-300 leading-relaxed mb-4">
-              If you use ChronosPTM in your research, please cite the platform as
+              If you use Studybase in your research, please cite the platform as
               follows (update with the published reference once available):
             </p>
             <div className="rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 p-4 font-mono text-sm text-gray-700 dark:text-gray-300">
-              Mishra, A. (<span className="italic">year</span>). ChronosPTM: A
+              Mishra, A. (<span className="italic">year</span>). Studybase: A
               manifest-driven standardization and normalization layer for
               analysis-ready multi-omics time-series data.{" "}
               <span className="italic">Journal Name</span>,{" "}
@@ -114,7 +114,7 @@ export default function AboutPage() {
             Project Creator
           </h2>
           <p className="text-gray-500 dark:text-gray-400 mb-10 text-sm">
-            ChronosPTM is developed and maintained by
+            Studybase is developed and maintained by
           </p>
           <CreatorProfile />
         </div>

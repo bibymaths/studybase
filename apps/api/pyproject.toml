@@ -1,5 +1,5 @@
 [project]
-name = "platform-dev-api"
+name = "studybase-api"
 version = "0.1.0"
 description = "Data-catalogue API: studies, datasets, samples, features and measurements"
 requires-python = ">=3.12"

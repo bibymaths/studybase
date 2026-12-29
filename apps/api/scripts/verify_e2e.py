@@ -1,5 +1,5 @@
 """
-End-to-end connectivity validation script for the Bioinformatics Platform API.
+End-to-end connectivity validation script for the Studybase API.
 
 Usage::
 
@@ -259,7 +259,7 @@ def run_e2e_validation(base_url: str) -> bool:
     _failures.clear()
 
     print(f"\n{'=' * 60}")
-    print("  Bioinformatics Platform – E2E Connectivity Validation")
+    print("  Studybase – E2E Connectivity Validation")
     print(f"  Target: {base_url}")
     print(f"{'=' * 60}\n")
 

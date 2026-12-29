@@ -18,7 +18,7 @@ Neither setup needs root.
 cd apps/api
 python -m venv .venv && source .venv/bin/activate
 pip install -e .            # or: uv sync
-cp .env.example .env        # optional: every value has a default
+cp ../../infra/.env.example ../../infra/.env   # optional: every value has a default
 uvicorn main:app --reload   # http://localhost:8000
 ```
 
@@ -31,7 +31,7 @@ Optional:
 
 ```bash
 python seed.py                           # five example studies
-export ADMIN_API_KEY=change-me           # needed for writes, /admin/*, /audit-logs
+export ADMIN_API_KEY=change-me           # needed for writes, /admin/*, /audit-logs (or set it in infra/.env)
 ```
 
 ### Web app
@@ -95,12 +95,30 @@ python db_migrate.py stamp rnaseq_0001 ptm_0001
 python db_migrate.py
 ```
 
-## Backups
+## Configuration
 
-- **SQLite:** copy the database safely while the API runs with
-  `sqlite3 data/app.db ".backup backup.db"`, and copy `STORAGE_DIR`.
-- **PostgreSQL:** `pg_dump`, and copy `STORAGE_DIR` (or the `api_storage`
-  volume in Docker).
+Every setting comes from the environment or a `.env` file; `infra/.env.example`
+lists and explains them all (database, storage, packs, admin key, CORS origins,
+the QC threshold, the project name, where the web app reaches the API). Copy it
+to `infra/.env`: the API reads it (and then `apps/api/.env`, which wins), the
+web app reads it, and Docker Compose passes it to both.
+
+With `ENVIRONMENT=production` the API refuses to start, with a message naming
+what is missing, until `ADMIN_API_KEY` is set (32 characters or more) and
+`CORS_ORIGINS` is not `*`.
+
+## Backups and maintenance
+
+Without Docker, on the configured database (SQLite or PostgreSQL):
+
+```bash
+cd apps/api
+python scripts/backup_db.py            # SQLite: online backup; PostgreSQL: pg_dump (custom format)
+python scripts/optimize_db.py          # VACUUM and ANALYZE
+```
+
+With Docker Compose: `./infra/docker/backup.sh` and `./infra/docker/optimize_db.sh`.
+Back up `STORAGE_DIR` (or the `api_storage` volume) as well.
 
 ## Search on the two backends
 

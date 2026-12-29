@@ -1,5 +1,5 @@
 """
-Backend extension templates for the bioinformatics platform.
+Backend extension templates for Studybase.
 
 Copy, rename, and adapt these templates to add new modalities, entities,
 or endpoints without breaking existing structure.

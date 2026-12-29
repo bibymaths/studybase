@@ -1,0 +1,7 @@
+# Ruff settings for code outside apps/api (scripts/); apps/api/pyproject.toml
+# holds the same rules for the API.
+target-version = "py312"
+line-length = 100
+
+[lint]
+select = ["E", "F", "I", "UP"]

@@ -1,6 +1,6 @@
 # Data Ingestion Guide
 
-This guide explains how to prepare and ingest multi-omics study data into BioMedPlatform using the `ingest_study.py` CLI script and the study manifest format.
+This guide explains how to prepare and ingest multi-omics study data into Studybase using the `ingest_study.py` CLI script and the study manifest format.
 
 ---
 
@@ -28,7 +28,7 @@ pip install -e "apps/api[postgres]"
 The ingestion script connects **directly to PostgreSQL** via the `DATABASE_URL` environment variable. The API server does not need to be running for ingestion.
 
 ```bash
-export DATABASE_URL="postgresql+asyncpg://user:pass@localhost/biomedplatform"
+export DATABASE_URL="postgresql+asyncpg://user:pass@localhost/studybase_db"
 ```
 
 ---
