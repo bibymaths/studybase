@@ -35,6 +35,7 @@ For each endpoint the script asserts:
   3. The ``ontology`` JSONB blob on studies is correctly serialised
      (contains ``ncbi_taxon_id`` as an integer).
 """
+
 from __future__ import annotations
 
 import sys
@@ -247,6 +248,7 @@ def _check_ontology_serialisation(
 # Main validation routine
 # ---------------------------------------------------------------------------
 
+
 def run_e2e_validation(base_url: str) -> bool:
     """
     Execute all end-to-end checks against ``base_url``.
@@ -262,7 +264,6 @@ def run_e2e_validation(base_url: str) -> bool:
     print(f"{'=' * 60}\n")
 
     with httpx.Client(base_url=base_url, timeout=30.0) as client:
-
         # ------------------------------------------------------------------ #
         # 1. Health check
         # ------------------------------------------------------------------ #
@@ -280,9 +281,7 @@ def run_e2e_validation(base_url: str) -> bool:
         # ------------------------------------------------------------------ #
         print("\n[2/12] GET /studies  (cursor pagination)")
         studies_body = _check_cursor_pagination(client, "/studies", limit=2)
-        studies: list[dict[str, Any]] = (
-            studies_body.get("data", []) if studies_body else []
-        )
+        studies: list[dict[str, Any]] = studies_body.get("data", []) if studies_body else []
 
         # Pick the first study and dataset for subsequent checks.
         first_study_id: int | None = studies[0]["id"] if studies else None
@@ -293,9 +292,7 @@ def run_e2e_validation(base_url: str) -> bool:
         # ------------------------------------------------------------------ #
         print("\n[3/12] GET /datasets  (cursor pagination)")
         datasets_body = _check_cursor_pagination(client, "/datasets", limit=2)
-        datasets: list[dict[str, Any]] = (
-            datasets_body.get("data", []) if datasets_body else []
-        )
+        datasets: list[dict[str, Any]] = datasets_body.get("data", []) if datasets_body else []
         if datasets:
             first_dataset_id = datasets[0]["id"]
 
@@ -352,21 +349,15 @@ def run_e2e_validation(base_url: str) -> bool:
         # 7. Samples list with cursor pagination
         # ------------------------------------------------------------------ #
         print("\n[7/12] GET /samples  (cursor pagination)")
-        sample_params = (
-            {"dataset_id": first_dataset_id} if first_dataset_id is not None else None
-        )
+        sample_params = {"dataset_id": first_dataset_id} if first_dataset_id is not None else None
         _check_cursor_pagination(client, "/samples", limit=2, extra_params=sample_params)
 
         # ------------------------------------------------------------------ #
         # 8. Features list with cursor pagination
         # ------------------------------------------------------------------ #
         print("\n[8/12] GET /features  (cursor pagination)")
-        feat_params = (
-            {"dataset_id": first_dataset_id} if first_dataset_id is not None else None
-        )
-        feat_body = _check_cursor_pagination(
-            client, "/features", limit=3, extra_params=feat_params
-        )
+        feat_params = {"dataset_id": first_dataset_id} if first_dataset_id is not None else None
+        feat_body = _check_cursor_pagination(client, "/features", limit=3, extra_params=feat_params)
         first_feature_name: str | None = None
         if feat_body:
             feat_data = feat_body.get("data", [])
@@ -377,12 +368,8 @@ def run_e2e_validation(base_url: str) -> bool:
         # 9. Measurements list with cursor pagination
         # ------------------------------------------------------------------ #
         print("\n[9/12] GET /measurements  (cursor pagination)")
-        meas_params = (
-            {"dataset_id": first_dataset_id} if first_dataset_id is not None else None
-        )
-        _check_cursor_pagination(
-            client, "/measurements", limit=3, extra_params=meas_params
-        )
+        meas_params = {"dataset_id": first_dataset_id} if first_dataset_id is not None else None
+        _check_cursor_pagination(client, "/measurements", limit=3, extra_params=meas_params)
 
         # ------------------------------------------------------------------ #
         # 10. Search endpoint (full-text + JSONB ontology check)
@@ -420,9 +407,7 @@ def run_e2e_validation(base_url: str) -> bool:
         # ------------------------------------------------------------------ #
         print("\n[12/12] GET /features/trajectory")
         if first_feature_name:
-            r_traj = client.get(
-                "/features/trajectory", params={"feature_name": first_feature_name}
-            )
+            r_traj = client.get("/features/trajectory", params={"feature_name": first_feature_name})
             _check_status(r_traj, "GET /features/trajectory")
             if r_traj.status_code == 200:
                 traj_body = r_traj.json()

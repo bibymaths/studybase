@@ -209,6 +209,5 @@ __marimo__/
 # Node.js dependencies and build artifacts
 node_modules/
 .next/
-package-lock.json
 nohup.out
 tsconfig.tsbuildinfo

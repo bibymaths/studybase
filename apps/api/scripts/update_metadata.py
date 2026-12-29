@@ -23,10 +23,8 @@ Exit codes:
   1 - validation / I/O error
   2 - database error (transaction rolled back)
 """
-from __future__ import annotations
 
-from api import models
-from api.manifest_schema import StudyManifest
+from __future__ import annotations
 
 import argparse
 import asyncio
@@ -37,12 +35,17 @@ from pathlib import Path
 
 from pydantic import ValidationError
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 # Allow running from the scripts/ subdirectory or directly from apps/api/
 _API_DIR = Path(__file__).resolve().parent.parent
 if str(_API_DIR) not in sys.path:
     sys.path.insert(0, str(_API_DIR))
+
+import models  # noqa: E402 (needs the sys.path entry above)
+from config import get_settings  # noqa: E402 (needs the sys.path entry above)
+from database import create_engine_for  # noqa: E402 (needs the sys.path entry above)
+from manifest_schema import StudyManifest  # noqa: E402 (needs the sys.path entry above)
 
 # ---------------------------------------------------------------------------
 # Logging setup
@@ -62,13 +65,8 @@ logger = logging.getLogger("update_metadata")
 
 
 def _get_database_url() -> str:
-    url = os.environ.get("DATABASE_URL")
-    if not url:
-        raise RuntimeError(
-            "DATABASE_URL environment variable is not set. "
-            "Example: postgresql+asyncpg://user:pass@host/db"
-        )
-    return url
+    """DATABASE_URL from the environment or .env, else the API's default (SQLite)."""
+    return os.environ.get("DATABASE_URL") or get_settings().database_url
 
 
 # ---------------------------------------------------------------------------
@@ -105,10 +103,8 @@ async def update_metadata(study_id: int, manifest_path: Path) -> None:
     # Step 2: Database update (top-level metadata only)
     # ------------------------------------------------------------------ #
     db_url = _get_database_url()
-    engine = create_async_engine(db_url, echo=False)
-    session_factory = async_sessionmaker(
-        bind=engine, expire_on_commit=False, class_=AsyncSession
-    )
+    engine = create_engine_for(db_url, echo=False)
+    session_factory = async_sessionmaker(bind=engine, expire_on_commit=False, class_=AsyncSession)
 
     try:
         async with session_factory() as session:

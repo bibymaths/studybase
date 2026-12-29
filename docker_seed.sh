@@ -2,7 +2,7 @@
 # docker_seed.sh – seed the database with dummy data via the running API container.
 #
 # Runs seed.py inside the api container, which:
-#   1. Resets the schema from packages/db/schema.sql
+#   1. Brings the schema up to date (alembic upgrade head)
 #   2. Inserts 5 dummy studies (RNA-seq, time-series, PTM, multi-omics)
 #
 # The stack must already be running before calling this script.

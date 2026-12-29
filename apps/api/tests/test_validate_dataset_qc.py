@@ -5,9 +5,10 @@ Unit-tests cover ``compute_qc_metrics`` in isolation (no database required).
 Integration tests exercise ``run_qc_pipeline`` against the in-memory SQLite
 backend provided by the shared test fixtures.
 """
+
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pandas as pd
 import pytest
@@ -21,7 +22,6 @@ from validate_dataset_qc import (
     compute_qc_metrics,
     run_qc_pipeline,
 )
-
 
 # ---------------------------------------------------------------------------
 # Unit tests for compute_qc_metrics (no DB involved)
@@ -129,13 +129,15 @@ def test_compute_qc_metrics_empty():
 # ---------------------------------------------------------------------------
 
 
-async def _make_dataset(db: AsyncSession, name: str, modality: str = "time_series") -> models.Dataset:
+async def _make_dataset(
+    db: AsyncSession, name: str, modality: str = "time_series"
+) -> models.Dataset:
     """Helper: create a Study + Dataset and return the flushed Dataset."""
     study = models.Study(
         name=f"Study for {name}",
         description="auto-created by test",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db.add(study)
     await db.flush()
@@ -144,8 +146,8 @@ async def _make_dataset(db: AsyncSession, name: str, modality: str = "time_serie
         study_id=study.id,
         name=name,
         modality=modality,
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db.add(dataset)
     await db.commit()

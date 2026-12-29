@@ -5,11 +5,14 @@ These tests spin up the full FastAPI application with a mock async SQLite
 session, allowing endpoint behaviour to be verified without a running
 PostgreSQL instance.
 """
+
+from datetime import UTC
+
 import pytest
 from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
 
 import models
-from sqlalchemy.ext.asyncio import AsyncSession
 
 
 @pytest.mark.asyncio
@@ -32,13 +35,13 @@ async def test_list_studies_empty(client: AsyncClient):
 
 @pytest.mark.asyncio
 async def test_list_studies_with_data(client: AsyncClient, db_session: AsyncSession):
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     study = models.Study(
         name="Test Study",
         description="desc",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(study)
     await db_session.commit()
@@ -60,9 +63,13 @@ async def test_list_datasets_empty(client: AsyncClient):
 @pytest.mark.asyncio
 async def test_list_datasets_no_qc_metrics(client: AsyncClient, db_session: AsyncSession):
     """List endpoint must NOT include dataset_qc_metrics to keep responses lean."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
-    study = models.Study(name="QC List Study", created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None))
+    study = models.Study(
+        name="QC List Study",
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
+    )
     db_session.add(study)
     await db_session.flush()
 
@@ -72,8 +79,8 @@ async def test_list_datasets_no_qc_metrics(client: AsyncClient, db_session: Asyn
         modality="time_series",
         status="ok",
         dataset_qc_metrics={"sparsity_pct": 5.0},
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(dataset)
     await db_session.commit()
@@ -88,11 +95,17 @@ async def test_list_datasets_no_qc_metrics(client: AsyncClient, db_session: Asyn
 
 
 @pytest.mark.asyncio
-async def test_get_dataset_detail_includes_qc_metrics(client: AsyncClient, db_session: AsyncSession):
+async def test_get_dataset_detail_includes_qc_metrics(
+    client: AsyncClient, db_session: AsyncSession
+):
     """Detail endpoint MUST include dataset_qc_metrics and all fields."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
-    study = models.Study(name="QC Detail Study", created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None))
+    study = models.Study(
+        name="QC Detail Study",
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
+    )
     db_session.add(study)
     await db_session.flush()
 
@@ -103,8 +116,8 @@ async def test_get_dataset_detail_includes_qc_metrics(client: AsyncClient, db_se
         modality="time_series",
         status="ok",
         dataset_qc_metrics=qc,
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(dataset)
     await db_session.commit()
@@ -169,12 +182,12 @@ async def test_search_no_term(client: AsyncClient):
 
 @pytest.mark.asyncio
 async def test_samples_with_timepoints(client: AsyncClient, db_session: AsyncSession):
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     study = models.Study(
         name="TP Study",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(study)
     await db_session.flush()
@@ -183,8 +196,8 @@ async def test_samples_with_timepoints(client: AsyncClient, db_session: AsyncSes
         study_id=study.id,
         name="TP Dataset",
         modality="ptm",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(dataset)
     await db_session.flush()
@@ -199,8 +212,8 @@ async def test_samples_with_timepoints(client: AsyncClient, db_session: AsyncSes
         sample_type="condition_A",
         timepoint_id=tp.id,
         meta={},
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(sample)
     await db_session.commit()
@@ -216,12 +229,12 @@ async def test_samples_with_timepoints(client: AsyncClient, db_session: AsyncSes
 
 @pytest.mark.asyncio
 async def test_dataset_matrix_with_data(client: AsyncClient, db_session: AsyncSession):
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     study = models.Study(
         name="Matrix Study",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(study)
     await db_session.flush()
@@ -230,8 +243,8 @@ async def test_dataset_matrix_with_data(client: AsyncClient, db_session: AsyncSe
         study_id=study.id,
         name="Matrix Dataset",
         modality="rna_seq",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(dataset)
     await db_session.flush()
@@ -241,8 +254,8 @@ async def test_dataset_matrix_with_data(client: AsyncClient, db_session: AsyncSe
         name="S1",
         sample_type="rna",
         meta={},
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(sample)
     await db_session.flush()
@@ -262,7 +275,7 @@ async def test_dataset_matrix_with_data(client: AsyncClient, db_session: AsyncSe
         value=42.5,
         unit="TPM",
         measurement_type="rna_tpm",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(meas)
     await db_session.commit()
@@ -284,22 +297,33 @@ async def test_dataset_matrix_with_data(client: AsyncClient, db_session: AsyncSe
 @pytest.mark.asyncio
 async def test_dataset_matrix_pagination(client: AsyncClient, db_session: AsyncSession):
     """offset/limit paginates over the feature axis."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
-    study = models.Study(name="Matrix Pag Study", created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None))
+    study = models.Study(
+        name="Matrix Pag Study",
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
+    )
     db_session.add(study)
     await db_session.flush()
 
     dataset = models.Dataset(
-        study_id=study.id, name="Matrix Pag Dataset", modality="rna_seq",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        study_id=study.id,
+        name="Matrix Pag Dataset",
+        modality="rna_seq",
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(dataset)
     await db_session.flush()
 
     sample = models.Sample(
-        dataset_id=dataset.id, name="SPag1", sample_type="rna", meta={},
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        dataset_id=dataset.id,
+        name="SPag1",
+        sample_type="rna",
+        meta={},
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(sample)
     await db_session.flush()
@@ -312,10 +336,14 @@ async def test_dataset_matrix_pagination(client: AsyncClient, db_session: AsyncS
     await db_session.flush()
 
     for f in features:
-        db_session.add(models.Measurement(
-            sample_id=sample.id, feature_id=f.id, value=float(f.id),
-            created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        ))
+        db_session.add(
+            models.Measurement(
+                sample_id=sample.id,
+                feature_id=f.id,
+                value=float(f.id),
+                created_at=datetime.now(UTC).replace(tzinfo=None),
+            )
+        )
     await db_session.commit()
 
     # Page 1: limit=2, offset=0
@@ -346,22 +374,33 @@ async def test_dataset_matrix_pagination(client: AsyncClient, db_session: AsyncS
 @pytest.mark.asyncio
 async def test_dataset_matrix_feature_ids_filter(client: AsyncClient, db_session: AsyncSession):
     """feature_ids restricts the returned features and measurements."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
-    study = models.Study(name="Matrix FID Study", created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None))
+    study = models.Study(
+        name="Matrix FID Study",
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
+    )
     db_session.add(study)
     await db_session.flush()
 
     dataset = models.Dataset(
-        study_id=study.id, name="Matrix FID Dataset", modality="proteomics",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        study_id=study.id,
+        name="Matrix FID Dataset",
+        modality="ptm",
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(dataset)
     await db_session.flush()
 
     sample = models.Sample(
-        dataset_id=dataset.id, name="SFID1", sample_type="protein", meta={},
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        dataset_id=dataset.id,
+        name="SFID1",
+        sample_type="protein",
+        meta={},
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(sample)
     await db_session.flush()
@@ -371,8 +410,22 @@ async def test_dataset_matrix_feature_ids_filter(client: AsyncClient, db_session
     db_session.add_all([fa, fb])
     await db_session.flush()
 
-    db_session.add(models.Measurement(sample_id=sample.id, feature_id=fa.id, value=1.1, created_at=datetime.now(timezone.utc).replace(tzinfo=None)))
-    db_session.add(models.Measurement(sample_id=sample.id, feature_id=fb.id, value=2.2, created_at=datetime.now(timezone.utc).replace(tzinfo=None)))
+    db_session.add(
+        models.Measurement(
+            sample_id=sample.id,
+            feature_id=fa.id,
+            value=1.1,
+            created_at=datetime.now(UTC).replace(tzinfo=None),
+        )
+    )
+    db_session.add(
+        models.Measurement(
+            sample_id=sample.id,
+            feature_id=fb.id,
+            value=2.2,
+            created_at=datetime.now(UTC).replace(tzinfo=None),
+        )
+    )
     await db_session.commit()
 
     # Request only feature A
@@ -389,23 +442,42 @@ async def test_dataset_matrix_feature_ids_filter(client: AsyncClient, db_session
 @pytest.mark.asyncio
 async def test_dataset_matrix_sparse_nulls(client: AsyncClient, db_session: AsyncSession):
     """Missing measurements appear as null in the flat measurements array."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
-    study = models.Study(name="Sparse Study", created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None))
+    study = models.Study(
+        name="Sparse Study",
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
+    )
     db_session.add(study)
     await db_session.flush()
 
     dataset = models.Dataset(
-        study_id=study.id, name="Sparse Dataset", modality="rna_seq",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        study_id=study.id,
+        name="Sparse Dataset",
+        modality="rna_seq",
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(dataset)
     await db_session.flush()
 
-    s1 = models.Sample(dataset_id=dataset.id, name="Sp1", sample_type="rna", meta={},
-                       created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None))
-    s2 = models.Sample(dataset_id=dataset.id, name="Sp2", sample_type="rna", meta={},
-                       created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None))
+    s1 = models.Sample(
+        dataset_id=dataset.id,
+        name="Sp1",
+        sample_type="rna",
+        meta={},
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
+    )
+    s2 = models.Sample(
+        dataset_id=dataset.id,
+        name="Sp2",
+        sample_type="rna",
+        meta={},
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
+    )
     db_session.add_all([s1, s2])
     await db_session.flush()
 
@@ -414,9 +486,14 @@ async def test_dataset_matrix_sparse_nulls(client: AsyncClient, db_session: Asyn
     await db_session.flush()
 
     # Only measure for s1; s2 is missing → should be null
-    db_session.add(models.Measurement(
-        sample_id=s1.id, feature_id=feat.id, value=7.0, created_at=datetime.now(timezone.utc).replace(tzinfo=None)
-    ))
+    db_session.add(
+        models.Measurement(
+            sample_id=s1.id,
+            feature_id=feat.id,
+            value=7.0,
+            created_at=datetime.now(UTC).replace(tzinfo=None),
+        )
+    )
     await db_session.commit()
 
     resp = await client.get(f"/datasets/{dataset.id}/matrix")
@@ -434,23 +511,42 @@ async def test_dataset_matrix_sparse_nulls(client: AsyncClient, db_session: Asyn
 @pytest.mark.asyncio
 async def test_dataset_matrix_2x2_indexing(client: AsyncClient, db_session: AsyncSession):
     """2 features × 2 samples – validates measurements[i*n_samples+j] indexing contract."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
-    study = models.Study(name="2x2 Study", created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None))
+    study = models.Study(
+        name="2x2 Study",
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
+    )
     db_session.add(study)
     await db_session.flush()
 
     dataset = models.Dataset(
-        study_id=study.id, name="2x2 Dataset", modality="rna_seq",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        study_id=study.id,
+        name="2x2 Dataset",
+        modality="rna_seq",
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(dataset)
     await db_session.flush()
 
-    sa = models.Sample(dataset_id=dataset.id, name="SA", sample_type="rna", meta={},
-                       created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None))
-    sb = models.Sample(dataset_id=dataset.id, name="SB", sample_type="rna", meta={},
-                       created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None))
+    sa = models.Sample(
+        dataset_id=dataset.id,
+        name="SA",
+        sample_type="rna",
+        meta={},
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
+    )
+    sb = models.Sample(
+        dataset_id=dataset.id,
+        name="SB",
+        sample_type="rna",
+        meta={},
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
+    )
     db_session.add_all([sa, sb])
     await db_session.flush()
 
@@ -462,10 +558,38 @@ async def test_dataset_matrix_2x2_indexing(client: AsyncClient, db_session: Asyn
     # Full 2×2 grid with distinct values so we can verify exact placement.
     # GA × SA = 1.0,  GA × SB = 2.0
     # GB × SA = 3.0,  GB × SB = 4.0
-    db_session.add(models.Measurement(sample_id=sa.id, feature_id=fa.id, value=1.0, created_at=datetime.now(timezone.utc).replace(tzinfo=None)))
-    db_session.add(models.Measurement(sample_id=sb.id, feature_id=fa.id, value=2.0, created_at=datetime.now(timezone.utc).replace(tzinfo=None)))
-    db_session.add(models.Measurement(sample_id=sa.id, feature_id=fb.id, value=3.0, created_at=datetime.now(timezone.utc).replace(tzinfo=None)))
-    db_session.add(models.Measurement(sample_id=sb.id, feature_id=fb.id, value=4.0, created_at=datetime.now(timezone.utc).replace(tzinfo=None)))
+    db_session.add(
+        models.Measurement(
+            sample_id=sa.id,
+            feature_id=fa.id,
+            value=1.0,
+            created_at=datetime.now(UTC).replace(tzinfo=None),
+        )
+    )
+    db_session.add(
+        models.Measurement(
+            sample_id=sb.id,
+            feature_id=fa.id,
+            value=2.0,
+            created_at=datetime.now(UTC).replace(tzinfo=None),
+        )
+    )
+    db_session.add(
+        models.Measurement(
+            sample_id=sa.id,
+            feature_id=fb.id,
+            value=3.0,
+            created_at=datetime.now(UTC).replace(tzinfo=None),
+        )
+    )
+    db_session.add(
+        models.Measurement(
+            sample_id=sb.id,
+            feature_id=fb.id,
+            value=4.0,
+            created_at=datetime.now(UTC).replace(tzinfo=None),
+        )
+    )
     await db_session.commit()
 
     resp = await client.get(f"/datasets/{dataset.id}/matrix")
@@ -499,22 +623,33 @@ async def test_dataset_matrix_measurement_type_filters_features(
     client: AsyncClient, db_session: AsyncSession
 ):
     """measurement_type filters feature count and feature slice, not just measurements."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
-    study = models.Study(name="MT Filter Study", created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None))
+    study = models.Study(
+        name="MT Filter Study",
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
+    )
     db_session.add(study)
     await db_session.flush()
 
     dataset = models.Dataset(
-        study_id=study.id, name="MT Filter Dataset", modality="rna_seq",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        study_id=study.id,
+        name="MT Filter Dataset",
+        modality="rna_seq",
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(dataset)
     await db_session.flush()
 
     sample = models.Sample(
-        dataset_id=dataset.id, name="SMT", sample_type="rna", meta={},
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        dataset_id=dataset.id,
+        name="SMT",
+        sample_type="rna",
+        meta={},
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(sample)
     await db_session.flush()
@@ -525,14 +660,24 @@ async def test_dataset_matrix_measurement_type_filters_features(
     db_session.add_all([fa, fb])
     await db_session.flush()
 
-    db_session.add(models.Measurement(
-        sample_id=sample.id, feature_id=fa.id, value=5.5,
-        measurement_type="rna_tpm", created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-    ))
-    db_session.add(models.Measurement(
-        sample_id=sample.id, feature_id=fb.id, value=100.0,
-        measurement_type="rna_count", created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-    ))
+    db_session.add(
+        models.Measurement(
+            sample_id=sample.id,
+            feature_id=fa.id,
+            value=5.5,
+            measurement_type="rna_tpm",
+            created_at=datetime.now(UTC).replace(tzinfo=None),
+        )
+    )
+    db_session.add(
+        models.Measurement(
+            sample_id=sample.id,
+            feature_id=fb.id,
+            value=100.0,
+            measurement_type="rna_count",
+            created_at=datetime.now(UTC).replace(tzinfo=None),
+        )
+    )
     await db_session.commit()
 
     # Filter by tpm – should return only fa, total_features=1
@@ -550,24 +695,41 @@ async def test_dataset_matrix_measurement_type_filters_features(
 # Dataset versioning tests
 # ---------------------------------------------------------------------------
 
-@pytest.mark.asyncio
-async def test_list_datasets_excludes_archived_by_default(client: AsyncClient, db_session: AsyncSession):
-    """list_datasets must not return archived datasets unless explicitly requested."""
-    from datetime import datetime, timezone
 
-    study = models.Study(name="Versioning Study", created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None))
+@pytest.mark.asyncio
+async def test_list_datasets_excludes_archived_by_default(
+    client: AsyncClient, db_session: AsyncSession
+):
+    """list_datasets must not return archived datasets unless explicitly requested."""
+    from datetime import datetime
+
+    study = models.Study(
+        name="Versioning Study",
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
+    )
     db_session.add(study)
     await db_session.flush()
 
     archived = models.Dataset(
-        study_id=study.id, name="Archived DS", modality="rna_seq",
-        version=1, version_tag="v1", is_archived=True,
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        study_id=study.id,
+        name="Archived DS",
+        modality="rna_seq",
+        version=1,
+        version_tag="v1",
+        is_archived=True,
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     latest = models.Dataset(
-        study_id=study.id, name="Latest DS", modality="rna_seq",
-        version=2, version_tag="v2", is_archived=False,
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        study_id=study.id,
+        name="Latest DS",
+        modality="rna_seq",
+        version=2,
+        version_tag="v2",
+        is_archived=False,
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add_all([archived, latest])
     await db_session.commit()
@@ -582,21 +744,35 @@ async def test_list_datasets_excludes_archived_by_default(client: AsyncClient, d
 @pytest.mark.asyncio
 async def test_list_datasets_include_archived(client: AsyncClient, db_session: AsyncSession):
     """include_archived=true returns both archived and non-archived datasets."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
-    study = models.Study(name="Arch All Study", created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None))
+    study = models.Study(
+        name="Arch All Study",
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
+    )
     db_session.add(study)
     await db_session.flush()
 
     archived = models.Dataset(
-        study_id=study.id, name="Arch All Archived", modality="ptm",
-        version=1, version_tag="v1", is_archived=True,
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        study_id=study.id,
+        name="Arch All Archived",
+        modality="ptm",
+        version=1,
+        version_tag="v1",
+        is_archived=True,
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     active = models.Dataset(
-        study_id=study.id, name="Arch All Active", modality="ptm",
-        version=2, version_tag="v2", is_archived=False,
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        study_id=study.id,
+        name="Arch All Active",
+        modality="ptm",
+        version=2,
+        version_tag="v2",
+        is_archived=False,
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add_all([archived, active])
     await db_session.commit()
@@ -611,21 +787,35 @@ async def test_list_datasets_include_archived(client: AsyncClient, db_session: A
 @pytest.mark.asyncio
 async def test_list_datasets_filter_by_version_tag(client: AsyncClient, db_session: AsyncSession):
     """version_tag query param returns datasets with that tag including archived ones."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
-    study = models.Study(name="Tag Study", created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None))
+    study = models.Study(
+        name="Tag Study",
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
+    )
     db_session.add(study)
     await db_session.flush()
 
     v1 = models.Dataset(
-        study_id=study.id, name="Tag DS", modality="time_series",
-        version=1, version_tag="v1", is_archived=True,
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        study_id=study.id,
+        name="Tag DS",
+        modality="time_series",
+        version=1,
+        version_tag="v1",
+        is_archived=True,
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     v2 = models.Dataset(
-        study_id=study.id, name="Tag DS", modality="time_series",
-        version=2, version_tag="v2", is_archived=False,
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        study_id=study.id,
+        name="Tag DS",
+        modality="time_series",
+        version=2,
+        version_tag="v2",
+        is_archived=False,
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add_all([v1, v2])
     await db_session.commit()
@@ -639,26 +829,37 @@ async def test_list_datasets_filter_by_version_tag(client: AsyncClient, db_sessi
 
 @pytest.mark.asyncio
 async def test_create_new_version_increments_version_and_archives_old(
-    client: AsyncClient, db_session: AsyncSession
+    admin_client: AsyncClient, db_session: AsyncSession
 ):
-    """POST /datasets/{id}/new-version creates v2, marks v1 archived, inherits metadata, clears QC."""
-    from datetime import datetime, timezone
+    """POST /datasets/{id}/new-version creates v2, archives v1, inherits metadata, clears QC."""
+    from datetime import datetime
 
-    study = models.Study(name="Version Up Study", created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None))
+    study = models.Study(
+        name="Version Up Study",
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
+    )
     db_session.add(study)
     await db_session.flush()
 
     ds = models.Dataset(
-        study_id=study.id, name="Versioned DS", description="original",
-        modality="rna_seq", time_unit="hours",
-        status="ok", dataset_qc_metrics={"sparsity_pct": 5.0},
-        version=1, version_tag="v1", is_archived=False,
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        study_id=study.id,
+        name="Versioned DS",
+        description="original",
+        modality="rna_seq",
+        time_unit="hours",
+        status="ok",
+        dataset_qc_metrics={"sparsity_pct": 5.0},
+        version=1,
+        version_tag="v1",
+        is_archived=False,
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(ds)
     await db_session.commit()
 
-    resp = await client.post(f"/datasets/{ds.id}/new-version")
+    resp = await admin_client.post(f"/datasets/{ds.id}/new-version")
     assert resp.status_code == 200
     body = resp.json()
     assert body["version"] == 2
@@ -679,56 +880,81 @@ async def test_create_new_version_increments_version_and_archives_old(
 
 
 @pytest.mark.asyncio
-async def test_create_new_version_not_found(client: AsyncClient):
+async def test_create_new_version_not_found(admin_client: AsyncClient):
     """POST /datasets/{id}/new-version returns 404 for unknown dataset."""
-    resp = await client.post("/datasets/999999/new-version")
+    resp = await admin_client.post("/datasets/999999/new-version")
     assert resp.status_code == 404
 
 
 @pytest.mark.asyncio
-async def test_create_new_version_already_archived(client: AsyncClient, db_session: AsyncSession):
+async def test_create_new_version_already_archived(
+    admin_client: AsyncClient, db_session: AsyncSession
+):
     """POST /datasets/{id}/new-version returns 404 when dataset is already archived."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
-    study = models.Study(name="Already Arch Study", created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None))
+    study = models.Study(
+        name="Already Arch Study",
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
+    )
     db_session.add(study)
     await db_session.flush()
 
     ds = models.Dataset(
-        study_id=study.id, name="Already Archived DS", modality="ptm",
-        version=1, version_tag="v1", is_archived=True,
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        study_id=study.id,
+        name="Already Archived DS",
+        modality="ptm",
+        version=1,
+        version_tag="v1",
+        is_archived=True,
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(ds)
     await db_session.commit()
 
-    resp = await client.post(f"/datasets/{ds.id}/new-version")
+    resp = await admin_client.post(f"/datasets/{ds.id}/new-version")
     assert resp.status_code == 404
 
 
 @pytest.mark.asyncio
 async def test_list_dataset_versions(client: AsyncClient, db_session: AsyncSession):
     """GET /datasets/{id}/versions returns all versions in the lineage without QC metrics."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
-    study = models.Study(name="Versions List Study", created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None))
+    study = models.Study(
+        name="Versions List Study",
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
+    )
     db_session.add(study)
     await db_session.flush()
 
     v1 = models.Dataset(
-        study_id=study.id, name="Chain DS", modality="rna_seq",
-        version=1, version_tag="v1", is_archived=True,
+        study_id=study.id,
+        name="Chain DS",
+        modality="rna_seq",
+        version=1,
+        version_tag="v1",
+        is_archived=True,
         dataset_qc_metrics={"sparsity_pct": 2.0},
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(v1)
     await db_session.flush()
 
     v2 = models.Dataset(
-        study_id=study.id, name="Chain DS", modality="rna_seq",
-        version=2, version_tag="v2", is_archived=False,
+        study_id=study.id,
+        name="Chain DS",
+        modality="rna_seq",
+        version=2,
+        version_tag="v2",
+        is_archived=False,
         previous_version_id=v1.id,
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(v2)
     await db_session.commit()
@@ -751,57 +977,82 @@ async def test_list_dataset_versions(client: AsyncClient, db_session: AsyncSessi
 
 
 @pytest.mark.asyncio
-async def test_create_new_version_conflict_409(client: AsyncClient, db_session: AsyncSession):
+async def test_create_new_version_conflict_409(admin_client: AsyncClient, db_session: AsyncSession):
     """POST /datasets/{id}/new-version returns 409 when a successor already exists.
 
     Simulates a race condition: a concurrent request already created a successor
     for the same dataset (violating the unique index on previous_version_id)
     while the current dataset is still not yet archived.
     """
-    from datetime import datetime, timezone
+    from datetime import datetime
 
-    study = models.Study(name="Conflict Study", created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None))
+    study = models.Study(
+        name="Conflict Study",
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
+    )
     db_session.add(study)
     await db_session.flush()
 
     # v1 is the active (non-archived) dataset we'll attempt to version.
     v1 = models.Dataset(
-        study_id=study.id, name="Conflict DS", modality="rna_seq",
-        version=1, version_tag="v1", is_archived=False,
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        study_id=study.id,
+        name="Conflict DS",
+        modality="rna_seq",
+        version=1,
+        version_tag="v1",
+        is_archived=False,
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(v1)
     await db_session.flush()
 
     # Simulate a concurrent request that already inserted a successor for v1.
     v2_existing = models.Dataset(
-        study_id=study.id, name="Conflict DS", modality="rna_seq",
-        version=2, version_tag="v2", is_archived=False,
+        study_id=study.id,
+        name="Conflict DS",
+        modality="rna_seq",
+        version=2,
+        version_tag="v2",
+        is_archived=False,
         previous_version_id=v1.id,
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(v2_existing)
     await db_session.commit()
 
     # v1 is not archived yet (the concurrent insert bypassed the endpoint), so
     # the endpoint will find it and attempt another insert → unique violation → 409.
-    resp = await client.post(f"/datasets/{v1.id}/new-version")
+    resp = await admin_client.post(f"/datasets/{v1.id}/new-version")
     assert resp.status_code == 409
 
 
 @pytest.mark.asyncio
-async def test_dataset_schema_includes_versioning_fields(client: AsyncClient, db_session: AsyncSession):
+async def test_dataset_schema_includes_versioning_fields(
+    client: AsyncClient, db_session: AsyncSession
+):
     """Dataset list and detail responses include version, version_tag, is_archived fields."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
-    study = models.Study(name="Schema Fields Study", created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None))
+    study = models.Study(
+        name="Schema Fields Study",
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
+    )
     db_session.add(study)
     await db_session.flush()
 
     ds = models.Dataset(
-        study_id=study.id, name="Schema Fields DS", modality="ptm",
-        version=1, version_tag="v1", is_archived=False,
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        study_id=study.id,
+        name="Schema Fields DS",
+        modality="ptm",
+        version=1,
+        version_tag="v1",
+        is_archived=False,
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(ds)
     await db_session.commit()
@@ -825,16 +1076,19 @@ async def test_dataset_schema_includes_versioning_fields(client: AsyncClient, db
 # GET /search – semantic study search
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
-async def test_get_search_no_params_returns_all_studies(client: AsyncClient, db_session: AsyncSession):
+async def test_get_search_no_params_returns_all_studies(
+    client: AsyncClient, db_session: AsyncSession
+):
     """GET /search with no params returns all non-deleted studies as summaries."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     study = models.Study(
         name="Search Empty Params Study",
         description="Some description",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(study)
     await db_session.commit()
@@ -851,15 +1105,15 @@ async def test_get_search_no_params_returns_all_studies(client: AsyncClient, db_
 @pytest.mark.asyncio
 async def test_get_search_summary_fields(client: AsyncClient, db_session: AsyncSession):
     """StudySummary contains lightweight fields and omits heavy ones like publication/is_deleted."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     study = models.Study(
         name="Summary Fields Study",
         description="Desc for summary",
         ontology={"ncbi_taxon_id": 9606},
         accessions={"geo": "GSE12345"},
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(study)
     await db_session.commit()
@@ -884,19 +1138,19 @@ async def test_get_search_summary_fields(client: AsyncClient, db_session: AsyncS
 @pytest.mark.asyncio
 async def test_get_search_fulltext_matches_name(client: AsyncClient, db_session: AsyncSession):
     """?q= filters studies whose name contains the search term (SQLite ILIKE fallback)."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     study_match = models.Study(
         name="Alzheimer Disease Cohort",
         description="Longitudinal proteomics study",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     study_no_match = models.Study(
         name="Unrelated Dataset XYZ",
         description="Nothing relevant",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add_all([study_match, study_no_match])
     await db_session.commit()
@@ -909,15 +1163,17 @@ async def test_get_search_fulltext_matches_name(client: AsyncClient, db_session:
 
 
 @pytest.mark.asyncio
-async def test_get_search_fulltext_matches_description(client: AsyncClient, db_session: AsyncSession):
+async def test_get_search_fulltext_matches_description(
+    client: AsyncClient, db_session: AsyncSession
+):
     """?q= also matches against the study description field."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     study = models.Study(
         name="Proteomics Study Alpha",
         description="Parkinson biomarker discovery cohort",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(study)
     await db_session.commit()
@@ -931,21 +1187,21 @@ async def test_get_search_fulltext_matches_description(client: AsyncClient, db_s
 @pytest.mark.asyncio
 async def test_get_search_ontology_filter(client: AsyncClient, db_session: AsyncSession):
     """Extra query params filter on ontology JSONB keys with exact-match semantics."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     study_human = models.Study(
         name="Human PBMC Study",
         description="Single-cell RNA-seq",
         ontology={"ncbi_taxon_id": 9606, "tissue": "PBMC"},
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     study_mouse = models.Study(
         name="Mouse Brain Study",
         description="Mouse bulk RNA-seq",
         ontology={"ncbi_taxon_id": 10090, "tissue": "brain"},
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add_all([study_human, study_mouse])
     await db_session.commit()
@@ -960,21 +1216,21 @@ async def test_get_search_ontology_filter(client: AsyncClient, db_session: Async
 @pytest.mark.asyncio
 async def test_get_search_combined_fts_and_ontology(client: AsyncClient, db_session: AsyncSession):
     """Combined ?q= and ontology filters narrow the result set with AND semantics."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     study_a = models.Study(
         name="Diabetes Time Series A",
         description="Longitudinal glucose measurements",
         ontology={"ncbi_taxon_id": 9606, "modality": "time_series"},
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     study_b = models.Study(
         name="Diabetes Proteomics B",
         description="Diabetes shotgun proteomics",
         ontology={"ncbi_taxon_id": 9606, "modality": "proteomics"},
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add_all([study_a, study_b])
     await db_session.commit()
@@ -989,14 +1245,14 @@ async def test_get_search_combined_fts_and_ontology(client: AsyncClient, db_sess
 @pytest.mark.asyncio
 async def test_get_search_deleted_studies_excluded(client: AsyncClient, db_session: AsyncSession):
     """Soft-deleted studies are never surfaced by GET /search."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     study = models.Study(
         name="Deleted Search Study",
         description="Should never appear",
         is_deleted=True,
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(study)
     await db_session.commit()
@@ -1018,13 +1274,13 @@ async def test_get_search_invalid_ontology_key_rejected(client: AsyncClient):
 @pytest.mark.asyncio
 async def test_get_search_cursor_pagination(client: AsyncClient, db_session: AsyncSession):
     """GET /search honours cursor and limit query parameters."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     studies = [
         models.Study(
             name=f"Paginated Search Study {i}",
-            created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-            updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+            created_at=datetime.now(UTC).replace(tzinfo=None),
+            updated_at=datetime.now(UTC).replace(tzinfo=None),
         )
         for i in range(5)
     ]
@@ -1037,7 +1293,9 @@ async def test_get_search_cursor_pagination(client: AsyncClient, db_session: Asy
     assert len(body1["data"]) == 3
     assert body1["next_cursor"] is not None
 
-    resp2 = await client.get(f"/search?q=paginated+search+study&limit=3&cursor={body1['next_cursor']}")
+    resp2 = await client.get(
+        f"/search?q=paginated+search+study&limit=3&cursor={body1['next_cursor']}"
+    )
     assert resp2.status_code == 200
     body2 = resp2.json()
     # Should get exactly the remaining studies
@@ -1055,12 +1313,12 @@ async def test_get_search_cursor_pagination(client: AsyncClient, db_session: Asy
 @pytest.mark.asyncio
 async def test_get_search_returns_enriched_fields(client: AsyncClient, db_session: AsyncSession):
     """GET /search always returns enriched response fields alongside data."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     study = models.Study(
         name="Enriched Fields Study",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(study)
     await db_session.commit()
@@ -1089,13 +1347,13 @@ async def test_get_search_returns_enriched_fields(client: AsyncClient, db_sessio
 @pytest.mark.asyncio
 async def test_get_search_dataset_level_match(client: AsyncClient, db_session: AsyncSession):
     """GET /search?q= finds studies via dataset name match even when study name does not match."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     study = models.Study(
         name="Unrelated Study Name XYZ",
         description="No match in study",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(study)
     await db_session.commit()
@@ -1123,12 +1381,12 @@ async def test_get_search_dataset_level_match(client: AsyncClient, db_session: A
 @pytest.mark.asyncio
 async def test_get_search_feature_level_match(client: AsyncClient, db_session: AsyncSession):
     """GET /search?q= finds studies via feature name match."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     study = models.Study(
         name="Feature Match Study",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(study)
     await db_session.commit()
@@ -1136,7 +1394,7 @@ async def test_get_search_feature_level_match(client: AsyncClient, db_session: A
     dataset = models.Dataset(
         study_id=study.id,
         name="Some Dataset",
-        modality="proteomics",
+        modality="ptm",
     )
     db_session.add(dataset)
     await db_session.commit()
@@ -1157,19 +1415,21 @@ async def test_get_search_feature_level_match(client: AsyncClient, db_session: A
 
 
 @pytest.mark.asyncio
-async def test_get_search_modality_distribution_from_datasets(client: AsyncClient, db_session: AsyncSession):
+async def test_get_search_modality_distribution_from_datasets(
+    client: AsyncClient, db_session: AsyncSession
+):
     """modality_distribution is derived from actual datasets of matched studies."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     study = models.Study(
         name="Modality Dist Study",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(study)
     await db_session.commit()
 
-    for modality in ("rna_seq", "rna_seq", "proteomics"):
+    for modality in ("rna_seq", "rna_seq", "ptm"):
         db_session.add(models.Dataset(study_id=study.id, name=f"ds_{modality}", modality=modality))
     await db_session.commit()
 
@@ -1179,26 +1439,26 @@ async def test_get_search_modality_distribution_from_datasets(client: AsyncClien
     md = body["modality_distribution"]
     assert isinstance(md, list)
     modality_names = [e["modality"] for e in md]
-    # rna_seq and proteomics should appear
+    # rna_seq and ptm should appear
     assert "rna_seq" in modality_names
-    assert "proteomics" in modality_names
-    # rna_seq count should be >= proteomics since there are 2 vs 1
+    assert "ptm" in modality_names
+    # rna_seq count should be >= ptm since there are 2 vs 1
     rna_count = next(e["count"] for e in md if e["modality"] == "rna_seq")
-    pro_count = next(e["count"] for e in md if e["modality"] == "proteomics")
+    pro_count = next(e["count"] for e in md if e["modality"] == "ptm")
     assert rna_count >= pro_count
 
 
 @pytest.mark.asyncio
 async def test_get_search_tissue_distribution(client: AsyncClient, db_session: AsyncSession):
     """tissue_distribution is populated from matched study ontology."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     for tissue in ("liver", "liver", "kidney"):
         study = models.Study(
             name=f"Tissue Study {tissue}",
             ontology={"tissue": tissue},
-            created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-            updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+            created_at=datetime.now(UTC).replace(tzinfo=None),
+            updated_at=datetime.now(UTC).replace(tzinfo=None),
         )
         db_session.add(study)
     await db_session.commit()
@@ -1241,22 +1501,24 @@ async def test_get_search_matrix_info_structure(client: AsyncClient, db_session:
 
 
 @pytest.mark.asyncio
-async def test_get_search_fields_param_scopes_to_dataset_only(client: AsyncClient, db_session: AsyncSession):
+async def test_get_search_fields_param_scopes_to_dataset_only(
+    client: AsyncClient, db_session: AsyncSession
+):
     """GET /search?fields=dataset only searches dataset names, not study names."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     # Use a token that appears in the dataset name but NOT in the study name.
     # Query "scopedatasettoken" is a substring of "ScopeDatasetTokenXYZ" (dataset)
     # but is NOT a substring of "ScopeStudyOnlyXYZ" (study).
     study_name_match = models.Study(
         name="ScopeStudyOnlyXYZ",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     study_ds_match = models.Study(
         name="UnrelatedStudyABCD",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add_all([study_name_match, study_ds_match])
     await db_session.commit()
@@ -1286,12 +1548,12 @@ async def test_get_search_fields_param_scopes_to_dataset_only(client: AsyncClien
 @pytest.mark.asyncio
 async def test_get_search_fields_param_study_only(client: AsyncClient, db_session: AsyncSession):
     """GET /search?fields=study only searches study names."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     study = models.Study(
         name="StudyOnlyFieldToken",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(study)
     await db_session.commit()
@@ -1315,12 +1577,12 @@ async def test_get_search_fields_invalid_values_fallback_to_all(client: AsyncCli
 @pytest.mark.asyncio
 async def test_get_search_fields_samples(client: AsyncClient, db_session: AsyncSession):
     """GET /search?fields=samples finds studies via sample name match."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     study = models.Study(
         name="Sample Field Study",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(study)
     await db_session.commit()
@@ -1351,6 +1613,7 @@ async def test_get_search_fields_samples(client: AsyncClient, db_session: AsyncS
 # GET /features/trajectory – Global Gene/Feature Search tests
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_feature_trajectory_no_match(client: AsyncClient):
     """Returns empty results when no feature with the given name exists."""
@@ -1365,12 +1628,12 @@ async def test_feature_trajectory_no_match(client: AsyncClient):
 @pytest.mark.asyncio
 async def test_feature_trajectory_basic(client: AsyncClient, db_session: AsyncSession):
     """Single feature across two timepoints in one dataset returns correct trajectory."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     study = models.Study(
         name="Trajectory Basic Study",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(study)
     await db_session.flush()
@@ -1380,8 +1643,8 @@ async def test_feature_trajectory_basic(client: AsyncClient, db_session: AsyncSe
         name="Trajectory Basic DS",
         modality="rna_seq",
         time_unit="hours",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(dataset)
     await db_session.flush()
@@ -1392,12 +1655,18 @@ async def test_feature_trajectory_basic(client: AsyncClient, db_session: AsyncSe
     await db_session.flush()
 
     sample0 = models.Sample(
-        dataset_id=dataset.id, timepoint_id=tp0.id, name="S1_T0",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        dataset_id=dataset.id,
+        timepoint_id=tp0.id,
+        name="S1_T0",
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     sample6 = models.Sample(
-        dataset_id=dataset.id, timepoint_id=tp6.id, name="S1_T6",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        dataset_id=dataset.id,
+        timepoint_id=tp6.id,
+        name="S1_T6",
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add_all([sample0, sample6])
     await db_session.flush()
@@ -1407,14 +1676,20 @@ async def test_feature_trajectory_basic(client: AsyncClient, db_session: AsyncSe
     await db_session.flush()
 
     m0 = models.Measurement(
-        sample_id=sample0.id, feature_id=feature.id,
-        timepoint_id=tp0.id, value=100.0, measurement_type="rna_tpm",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        sample_id=sample0.id,
+        feature_id=feature.id,
+        timepoint_id=tp0.id,
+        value=100.0,
+        measurement_type="rna_tpm",
+        created_at=datetime.now(UTC).replace(tzinfo=None),
     )
     m6 = models.Measurement(
-        sample_id=sample6.id, feature_id=feature.id,
-        timepoint_id=tp6.id, value=300.0, measurement_type="rna_tpm",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        sample_id=sample6.id,
+        feature_id=feature.id,
+        timepoint_id=tp6.id,
+        value=300.0,
+        measurement_type="rna_tpm",
+        created_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add_all([m0, m6])
     await db_session.commit()
@@ -1458,19 +1733,22 @@ async def test_feature_trajectory_basic(client: AsyncClient, db_session: AsyncSe
 @pytest.mark.asyncio
 async def test_feature_trajectory_case_insensitive(client: AsyncClient, db_session: AsyncSession):
     """Feature name matching is case-insensitive."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     study = models.Study(
         name="Case Insensitive Study",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(study)
     await db_session.flush()
 
     dataset = models.Dataset(
-        study_id=study.id, name="CI Dataset", modality="rna_seq",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        study_id=study.id,
+        name="CI Dataset",
+        modality="rna_seq",
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(dataset)
     await db_session.flush()
@@ -1480,8 +1758,11 @@ async def test_feature_trajectory_case_insensitive(client: AsyncClient, db_sessi
     await db_session.flush()
 
     sample = models.Sample(
-        dataset_id=dataset.id, timepoint_id=tp.id, name="CI_S1",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        dataset_id=dataset.id,
+        timepoint_id=tp.id,
+        name="CI_S1",
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(sample)
     await db_session.flush()
@@ -1490,10 +1771,14 @@ async def test_feature_trajectory_case_insensitive(client: AsyncClient, db_sessi
     db_session.add(feature)
     await db_session.flush()
 
-    db_session.add(models.Measurement(
-        sample_id=sample.id, feature_id=feature.id, value=50.0,
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-    ))
+    db_session.add(
+        models.Measurement(
+            sample_id=sample.id,
+            feature_id=feature.id,
+            value=50.0,
+            created_at=datetime.now(UTC).replace(tzinfo=None),
+        )
+    )
     await db_session.commit()
 
     # Query with uppercase – should still find the lowercase "brca1" feature.
@@ -1512,20 +1797,23 @@ async def test_feature_trajectory_excludes_deleted_study(
     client: AsyncClient, db_session: AsyncSession
 ):
     """Features in soft-deleted studies are excluded from results."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     deleted_study = models.Study(
         name="Deleted Traj Study",
         is_deleted=True,
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(deleted_study)
     await db_session.flush()
 
     dataset = models.Dataset(
-        study_id=deleted_study.id, name="DS in Deleted Study", modality="rna_seq",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        study_id=deleted_study.id,
+        name="DS in Deleted Study",
+        modality="rna_seq",
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(dataset)
     await db_session.flush()
@@ -1536,9 +1824,7 @@ async def test_feature_trajectory_excludes_deleted_study(
     db_session.add(feature)
     await db_session.commit()
 
-    resp = await client.get(
-        "/features/trajectory?feature_name=DELETED_STUDY_GENE_UNIQUE"
-    )
+    resp = await client.get("/features/trajectory?feature_name=DELETED_STUDY_GENE_UNIQUE")
     assert resp.status_code == 200
     assert resp.json()["total_datasets"] == 0
 
@@ -1548,20 +1834,23 @@ async def test_feature_trajectory_excludes_archived_dataset(
     client: AsyncClient, db_session: AsyncSession
 ):
     """Features in archived datasets are excluded from results."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     study = models.Study(
         name="Archived DS Study",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(study)
     await db_session.flush()
 
     archived_ds = models.Dataset(
-        study_id=study.id, name="Archived Dataset", modality="rna_seq",
+        study_id=study.id,
+        name="Archived Dataset",
+        modality="rna_seq",
         is_archived=True,
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(archived_ds)
     await db_session.flush()
@@ -1572,9 +1861,7 @@ async def test_feature_trajectory_excludes_archived_dataset(
     db_session.add(feature)
     await db_session.commit()
 
-    resp = await client.get(
-        "/features/trajectory?feature_name=ARCHIVED_DS_GENE_UNIQUE"
-    )
+    resp = await client.get("/features/trajectory?feature_name=ARCHIVED_DS_GENE_UNIQUE")
     assert resp.status_code == 200
     assert resp.json()["total_datasets"] == 0
 
@@ -1584,19 +1871,22 @@ async def test_feature_trajectory_normalization_zero_control(
     client: AsyncClient, db_session: AsyncSession
 ):
     """normalized_value is None when the control timepoint mean is zero."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     study = models.Study(
         name="Zero Control Study",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(study)
     await db_session.flush()
 
     dataset = models.Dataset(
-        study_id=study.id, name="Zero Control DS", modality="rna_seq",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        study_id=study.id,
+        name="Zero Control DS",
+        modality="rna_seq",
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(dataset)
     await db_session.flush()
@@ -1607,12 +1897,18 @@ async def test_feature_trajectory_normalization_zero_control(
     await db_session.flush()
 
     s0 = models.Sample(
-        dataset_id=dataset.id, timepoint_id=tp0.id, name="ZC_S0",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        dataset_id=dataset.id,
+        timepoint_id=tp0.id,
+        name="ZC_S0",
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     s1 = models.Sample(
-        dataset_id=dataset.id, timepoint_id=tp1.id, name="ZC_S1",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        dataset_id=dataset.id,
+        timepoint_id=tp1.id,
+        name="ZC_S1",
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add_all([s0, s1])
     await db_session.flush()
@@ -1624,25 +1920,29 @@ async def test_feature_trajectory_normalization_zero_control(
     await db_session.flush()
 
     # Control value is 0; T1 value is non-zero.
-    db_session.add(models.Measurement(
-        sample_id=s0.id, feature_id=feature.id, value=0.0,
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-    ))
-    db_session.add(models.Measurement(
-        sample_id=s1.id, feature_id=feature.id, value=200.0,
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-    ))
+    db_session.add(
+        models.Measurement(
+            sample_id=s0.id,
+            feature_id=feature.id,
+            value=0.0,
+            created_at=datetime.now(UTC).replace(tzinfo=None),
+        )
+    )
+    db_session.add(
+        models.Measurement(
+            sample_id=s1.id,
+            feature_id=feature.id,
+            value=200.0,
+            created_at=datetime.now(UTC).replace(tzinfo=None),
+        )
+    )
     await db_session.commit()
 
-    resp = await client.get(
-        "/features/trajectory?feature_name=ZERO_CTRL_GENE_UNIQUE"
-    )
+    resp = await client.get("/features/trajectory?feature_name=ZERO_CTRL_GENE_UNIQUE")
     assert resp.status_code == 200
     body = resp.json()
 
-    study_result = next(
-        r for r in body["results"] if r["study_name"] == "Zero Control Study"
-    )
+    study_result = next(r for r in body["results"] if r["study_name"] == "Zero Control Study")
     traj = study_result["datasets"][0]["trajectory"]
     t0_entry = next(t for t in traj if t["timepoint_label"] == "T0")
     t1_entry = next(t for t in traj if t["timepoint_label"] == "T1")
@@ -1653,23 +1953,24 @@ async def test_feature_trajectory_normalization_zero_control(
 
 
 @pytest.mark.asyncio
-async def test_feature_trajectory_multi_sample_mean(
-    client: AsyncClient, db_session: AsyncSession
-):
+async def test_feature_trajectory_multi_sample_mean(client: AsyncClient, db_session: AsyncSession):
     """mean_value is the arithmetic mean over multiple samples at the same timepoint."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     study = models.Study(
         name="Multi Sample Mean Study",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(study)
     await db_session.flush()
 
     dataset = models.Dataset(
-        study_id=study.id, name="Multi Sample DS", modality="rna_seq",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        study_id=study.id,
+        name="Multi Sample DS",
+        modality="rna_seq",
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(dataset)
     await db_session.flush()
@@ -1679,12 +1980,18 @@ async def test_feature_trajectory_multi_sample_mean(
     await db_session.flush()
 
     s1 = models.Sample(
-        dataset_id=dataset.id, timepoint_id=tp.id, name="MS_S1",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        dataset_id=dataset.id,
+        timepoint_id=tp.id,
+        name="MS_S1",
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     s2 = models.Sample(
-        dataset_id=dataset.id, timepoint_id=tp.id, name="MS_S2",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        dataset_id=dataset.id,
+        timepoint_id=tp.id,
+        name="MS_S2",
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add_all([s1, s2])
     await db_session.flush()
@@ -1695,25 +2002,29 @@ async def test_feature_trajectory_multi_sample_mean(
     db_session.add(feature)
     await db_session.flush()
 
-    db_session.add(models.Measurement(
-        sample_id=s1.id, feature_id=feature.id, value=40.0,
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-    ))
-    db_session.add(models.Measurement(
-        sample_id=s2.id, feature_id=feature.id, value=60.0,
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-    ))
+    db_session.add(
+        models.Measurement(
+            sample_id=s1.id,
+            feature_id=feature.id,
+            value=40.0,
+            created_at=datetime.now(UTC).replace(tzinfo=None),
+        )
+    )
+    db_session.add(
+        models.Measurement(
+            sample_id=s2.id,
+            feature_id=feature.id,
+            value=60.0,
+            created_at=datetime.now(UTC).replace(tzinfo=None),
+        )
+    )
     await db_session.commit()
 
-    resp = await client.get(
-        "/features/trajectory?feature_name=MULTI_SAMPLE_GENE_UNIQUE"
-    )
+    resp = await client.get("/features/trajectory?feature_name=MULTI_SAMPLE_GENE_UNIQUE")
     assert resp.status_code == 200
     body = resp.json()
 
-    study_result = next(
-        r for r in body["results"] if r["study_name"] == "Multi Sample Mean Study"
-    )
+    study_result = next(r for r in body["results"] if r["study_name"] == "Multi Sample Mean Study")
     traj = study_result["datasets"][0]["trajectory"]
     assert len(traj) == 1
     assert traj[0]["mean_value"] == pytest.approx(50.0)
@@ -1725,19 +2036,22 @@ async def test_feature_trajectory_measurement_type_filter(
     client: AsyncClient, db_session: AsyncSession
 ):
     """measurement_type query param restricts which measurements contribute."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     study = models.Study(
         name="MeasType Filter Study",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(study)
     await db_session.flush()
 
     dataset = models.Dataset(
-        study_id=study.id, name="MeasType DS", modality="rna_seq",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        study_id=study.id,
+        name="MeasType DS",
+        modality="rna_seq",
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(dataset)
     await db_session.flush()
@@ -1747,8 +2061,11 @@ async def test_feature_trajectory_measurement_type_filter(
     await db_session.flush()
 
     sample = models.Sample(
-        dataset_id=dataset.id, timepoint_id=tp.id, name="MT_S1",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        dataset_id=dataset.id,
+        timepoint_id=tp.id,
+        name="MT_S1",
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(sample)
     await db_session.flush()
@@ -1759,16 +2076,24 @@ async def test_feature_trajectory_measurement_type_filter(
     db_session.add(feature)
     await db_session.flush()
 
-    db_session.add(models.Measurement(
-        sample_id=sample.id, feature_id=feature.id,
-        value=100.0, measurement_type="rna_tpm",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-    ))
-    db_session.add(models.Measurement(
-        sample_id=sample.id, feature_id=feature.id,
-        value=9999.0, measurement_type="rna_count",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-    ))
+    db_session.add(
+        models.Measurement(
+            sample_id=sample.id,
+            feature_id=feature.id,
+            value=100.0,
+            measurement_type="rna_tpm",
+            created_at=datetime.now(UTC).replace(tzinfo=None),
+        )
+    )
+    db_session.add(
+        models.Measurement(
+            sample_id=sample.id,
+            feature_id=feature.id,
+            value=9999.0,
+            measurement_type="rna_count",
+            created_at=datetime.now(UTC).replace(tzinfo=None),
+        )
+    )
     await db_session.commit()
 
     resp = await client.get(
@@ -1777,9 +2102,7 @@ async def test_feature_trajectory_measurement_type_filter(
     assert resp.status_code == 200
     body = resp.json()
 
-    study_result = next(
-        r for r in body["results"] if r["study_name"] == "MeasType Filter Study"
-    )
+    study_result = next(r for r in body["results"] if r["study_name"] == "MeasType Filter Study")
     traj = study_result["datasets"][0]["trajectory"]
     # Only the rna_tpm measurement should be included.
     assert traj[0]["mean_value"] == pytest.approx(100.0)
@@ -1791,19 +2114,22 @@ async def test_feature_trajectory_ambiguous_measurement_type_returns_400(
 ):
     """Returns HTTP 400 when multiple measurement types exist for the same
     (feature_id, sample_id) and no measurement_type filter is specified."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     study = models.Study(
         name="Ambiguous MeasType Study",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(study)
     await db_session.flush()
 
     dataset = models.Dataset(
-        study_id=study.id, name="Ambiguous DS", modality="rna_seq",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        study_id=study.id,
+        name="Ambiguous DS",
+        modality="rna_seq",
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(dataset)
     await db_session.flush()
@@ -1813,8 +2139,11 @@ async def test_feature_trajectory_ambiguous_measurement_type_returns_400(
     await db_session.flush()
 
     sample = models.Sample(
-        dataset_id=dataset.id, timepoint_id=tp.id, name="AMB_S1",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None), updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        dataset_id=dataset.id,
+        timepoint_id=tp.id,
+        name="AMB_S1",
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(sample)
     await db_session.flush()
@@ -1826,29 +2155,34 @@ async def test_feature_trajectory_ambiguous_measurement_type_returns_400(
     await db_session.flush()
 
     # Two measurements for the same (feature_id, sample_id) with different types.
-    db_session.add(models.Measurement(
-        sample_id=sample.id, feature_id=feature.id,
-        value=100.0, measurement_type="rna_tpm",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-    ))
-    db_session.add(models.Measurement(
-        sample_id=sample.id, feature_id=feature.id,
-        value=5000.0, measurement_type="rna_count",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-    ))
+    db_session.add(
+        models.Measurement(
+            sample_id=sample.id,
+            feature_id=feature.id,
+            value=100.0,
+            measurement_type="rna_tpm",
+            created_at=datetime.now(UTC).replace(tzinfo=None),
+        )
+    )
+    db_session.add(
+        models.Measurement(
+            sample_id=sample.id,
+            feature_id=feature.id,
+            value=5000.0,
+            measurement_type="rna_count",
+            created_at=datetime.now(UTC).replace(tzinfo=None),
+        )
+    )
     await db_session.commit()
 
     # Without specifying measurement_type the endpoint must refuse to guess.
-    resp = await client.get(
-        "/features/trajectory?feature_name=AMBIGUOUS_MEAS_GENE_UNIQUE"
-    )
+    resp = await client.get("/features/trajectory?feature_name=AMBIGUOUS_MEAS_GENE_UNIQUE")
     assert resp.status_code == 400
     assert "measurement_type" in resp.json()["detail"]
 
     # With measurement_type specified, the endpoint succeeds and uses only those rows.
     resp2 = await client.get(
-        "/features/trajectory?feature_name=AMBIGUOUS_MEAS_GENE_UNIQUE"
-        "&measurement_type=rna_tpm"
+        "/features/trajectory?feature_name=AMBIGUOUS_MEAS_GENE_UNIQUE&measurement_type=rna_tpm"
     )
     assert resp2.status_code == 200
     body2 = resp2.json()
@@ -1862,6 +2196,7 @@ async def test_feature_trajectory_ambiguous_measurement_type_returns_400(
 # ---------------------------------------------------------------------------
 # GET /search/autocomplete tests
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_autocomplete_missing_q(client: AsyncClient):
@@ -1883,12 +2218,12 @@ async def test_autocomplete_no_matches(client: AsyncClient):
 @pytest.mark.asyncio
 async def test_autocomplete_feature_match(client: AsyncClient, db_session: AsyncSession):
     """Feature names matching the partial query are returned."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     study = models.Study(
         name="Autocomplete Study",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(study)
     await db_session.flush()
@@ -1897,8 +2232,8 @@ async def test_autocomplete_feature_match(client: AsyncClient, db_session: Async
         study_id=study.id,
         name="AC Dataset",
         modality="rna_seq",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(dataset)
     await db_session.flush()
@@ -1918,13 +2253,13 @@ async def test_autocomplete_feature_match(client: AsyncClient, db_session: Async
 @pytest.mark.asyncio
 async def test_autocomplete_excludes_deleted_study(client: AsyncClient, db_session: AsyncSession):
     """Features from deleted studies must not appear in autocomplete results."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     study = models.Study(
         name="Deleted AC Study",
         is_deleted=True,
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(study)
     await db_session.flush()
@@ -1933,17 +2268,19 @@ async def test_autocomplete_excludes_deleted_study(client: AsyncClient, db_sessi
         study_id=study.id,
         name="Del AC Dataset",
         modality="rna_seq",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(dataset)
     await db_session.flush()
 
-    db_session.add(models.Feature(
-        dataset_id=dataset.id,
-        name="DELETED_STUDY_GENE_UNIQUE",
-        feature_type="gene",
-    ))
+    db_session.add(
+        models.Feature(
+            dataset_id=dataset.id,
+            name="DELETED_STUDY_GENE_UNIQUE",
+            feature_type="gene",
+        )
+    )
     await db_session.commit()
 
     resp = await client.get("/search/autocomplete?q=DELETED_STUDY_GENE_UNIQUE")
@@ -1955,13 +2292,13 @@ async def test_autocomplete_excludes_deleted_study(client: AsyncClient, db_sessi
 @pytest.mark.asyncio
 async def test_autocomplete_ontology_disease_match(client: AsyncClient, db_session: AsyncSession):
     """Ontology disease values matching the query appear in ontology_terms."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     study = models.Study(
         name="Disease Autocomplete Study",
         ontology={"disease": "colorectal cancer", "organism_name": "Homo sapiens"},
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(study)
     await db_session.commit()
@@ -1979,6 +2316,7 @@ async def test_autocomplete_ontology_disease_match(client: AsyncClient, db_sessi
 # GET /datasets/{id}/export
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_export_dataset_not_found(client: AsyncClient):
     """Non-existent dataset returns 404."""
@@ -1989,19 +2327,19 @@ async def test_export_dataset_not_found(client: AsyncClient):
 @pytest.mark.asyncio
 async def test_export_dataset_returns_zip(client: AsyncClient, db_session: AsyncSession):
     """A valid dataset returns a ZIP file with the expected members."""
-    import io
-    import zipfile
-    import json
     import csv
-    from datetime import datetime, timezone
+    import io
+    import json
+    import zipfile
+    from datetime import datetime
 
     study = models.Study(
         name="Export Study",
         description="A study for export testing",
         ontology={"ncbi_taxon_id": 9606, "tissue_bto": "BTO:0000567"},
         accessions={"geo": "GSE99999"},
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(study)
     await db_session.flush()
@@ -2014,8 +2352,8 @@ async def test_export_dataset_returns_zip(client: AsyncClient, db_session: Async
         version=1,
         version_tag="v1",
         is_archived=False,
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(dataset)
     await db_session.flush()
@@ -2062,6 +2400,7 @@ async def test_export_dataset_returns_zip(client: AsyncClient, db_session: Async
     assert any(fr["filename"] == "export_ds_matrix.csv" for fr in manifest["file_resources"])
     # Verify the manifest satisfies the ingestion schema contract
     import api.manifest_schema as ms
+
     ms.StudyManifest.model_validate(manifest)
 
     # Validate CSV content
@@ -2078,17 +2417,17 @@ async def test_export_dataset_returns_zip(client: AsyncClient, db_session: Async
 @pytest.mark.asyncio
 async def test_export_dataset_empty_matrix(client: AsyncClient, db_session: AsyncSession):
     """Dataset with no features/samples still returns a valid (header-only) CSV."""
-    import io
-    import zipfile
-    import json
     import csv
-    from datetime import datetime, timezone
+    import io
+    import json
+    import zipfile
+    from datetime import datetime
 
     study = models.Study(
         name="Empty Export Study",
         ontology={"ncbi_taxon_id": 10090},
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(study)
     await db_session.flush()
@@ -2101,8 +2440,8 @@ async def test_export_dataset_empty_matrix(client: AsyncClient, db_session: Asyn
         version=1,
         version_tag="v1",
         is_archived=False,
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(dataset)
     await db_session.commit()
@@ -2124,17 +2463,17 @@ async def test_export_dataset_empty_matrix(client: AsyncClient, db_session: Asyn
 @pytest.mark.asyncio
 async def test_export_dataset_sparse_measurements(client: AsyncClient, db_session: AsyncSession):
     """Missing (feature, sample) pairs produce empty cells in the CSV."""
+    import csv
     import io
     import zipfile
-    import csv
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     study = models.Study(
         name="Sparse Export Study",
         ontology={"ncbi_taxon_id": 9606},
         accessions={"geo": "GSE77777"},
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(study)
     await db_session.flush()
@@ -2146,8 +2485,8 @@ async def test_export_dataset_sparse_measurements(client: AsyncClient, db_sessio
         version=1,
         version_tag="v1",
         is_archived=False,
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(dataset)
     await db_session.flush()
@@ -2160,7 +2499,9 @@ async def test_export_dataset_sparse_measurements(client: AsyncClient, db_sessio
     await db_session.flush()
 
     # Only one measurement: GENE_X × S1
-    db_session.add(models.Measurement(feature_id=f1.id, sample_id=s1.id, value=7.0, is_deleted=False))
+    db_session.add(
+        models.Measurement(feature_id=f1.id, sample_id=s1.id, value=7.0, is_deleted=False)
+    )
     await db_session.commit()
 
     resp = await client.get(f"/datasets/{dataset.id}/export")
@@ -2185,14 +2526,14 @@ async def test_export_dataset_sparse_measurements(client: AsyncClient, db_sessio
 @pytest.mark.asyncio
 async def test_export_archived_dataset_returns_404(client: AsyncClient, db_session: AsyncSession):
     """Archived (non-latest) dataset versions cannot be exported."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     study = models.Study(
         name="Archived Export Study",
         ontology={"ncbi_taxon_id": 9606},
         accessions={"geo": "GSE11111"},
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(study)
     await db_session.flush()
@@ -2204,8 +2545,8 @@ async def test_export_archived_dataset_returns_404(client: AsyncClient, db_sessi
         version=1,
         version_tag="v1",
         is_archived=True,  # This version has been superseded
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(archived_dataset)
     await db_session.commit()
@@ -2220,14 +2561,14 @@ async def test_export_dataset_missing_ncbi_taxon_returns_422(
     client: AsyncClient, db_session: AsyncSession
 ):
     """A study whose ontology block is missing ncbi_taxon_id returns 422."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     study = models.Study(
         name="No Taxon Study",
         ontology={},  # ncbi_taxon_id missing
         accessions={"geo": "GSE22222"},
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(study)
     await db_session.flush()
@@ -2239,8 +2580,8 @@ async def test_export_dataset_missing_ncbi_taxon_returns_422(
         version=1,
         version_tag="v1",
         is_archived=False,
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(dataset)
     await db_session.commit()
@@ -2254,14 +2595,14 @@ async def test_export_dataset_rna_seq_without_accessions_returns_422(
     client: AsyncClient, db_session: AsyncSession
 ):
     """An rna_seq dataset whose parent study has no GEO/SRA accession returns 422."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     study = models.Study(
         name="No Accessions Study",
         ontology={"ncbi_taxon_id": 9606},
         accessions=None,  # rna_seq requires GEO or SRA
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(study)
     await db_session.flush()
@@ -2273,8 +2614,8 @@ async def test_export_dataset_rna_seq_without_accessions_returns_422(
         version=1,
         version_tag="v1",
         is_archived=False,
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db_session.add(dataset)
     await db_session.commit()

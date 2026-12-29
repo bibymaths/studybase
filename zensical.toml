@@ -1,0 +1,85 @@
+# Documentation site configuration for Zensical (zensical build --strict).
+
+[project]
+site_name = "BioMedPlatform Docs"
+site_description = "Documentation for BioMedPlatform — a manifest-driven standardization, normalization, and digitization layer for analysis-ready multi-omics time-series data."
+site_url = "https://bibymaths.github.io/platform-dev/"
+repo_name = "bibymaths/platform-dev"
+repo_url = "https://github.com/bibymaths/platform-dev"
+edit_uri = "edit/main/docs/"
+docs_dir = "docs"
+site_dir = "site"
+nav = [
+  { "Home" = "index.md" },
+  { "Platform Architecture" = "architecture.md" },
+  { "API Reference" = "api-reference.md" },
+  { "Data Ingestion Guide" = "data-ingestion.md" },
+  { "Deployment" = "deployment.md" },
+  { "Database Paper" = "paper.md" },
+]
+
+[project.theme]
+features = [
+  "navigation.tabs",
+  "navigation.tabs.sticky",
+  "navigation.sections",
+  "navigation.expand",
+  "navigation.top",
+  "search.highlight",
+  "search.suggest",
+  "content.code.copy",
+  "content.code.annotate",
+]
+
+[project.theme.font]
+text = "Ubuntu"
+code = "Ubuntu Mono"
+
+[project.theme.icon]
+repo = "fontawesome/brands/github"
+
+[[project.theme.palette]]
+scheme = "default"
+primary = "indigo"
+accent = "indigo"
+toggle.icon = "material/brightness-7"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+scheme = "slate"
+primary = "indigo"
+accent = "indigo"
+toggle.icon = "material/brightness-4"
+toggle.name = "Switch to light mode"
+
+[project.plugins.mkdocstrings.handlers.python]
+paths = ["apps/api"]
+
+[project.plugins.mkdocstrings.handlers.python.options]
+docstring_style = "google"
+show_source = true
+show_root_heading = true
+show_category_heading = true
+members_order = "source"
+heading_level = 3
+
+[project.markdown_extensions]
+admonition = {}
+codehilite.guess_lang = false
+pymdownx.superfences.custom_fences = [
+  { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
+]
+pymdownx.tabbed.alternate_style = true
+pymdownx.details = {}
+pymdownx.highlight.anchor_linenums = true
+pymdownx.inlinehilite = {}
+pymdownx.snippets = {}
+toc.permalink = true
+attr_list = {}
+md_in_html = {}
+tables = {}
+footnotes = {}
+
+[[project.extra.social]]
+icon = "fontawesome/brands/github"
+link = "https://github.com/bibymaths/platform-dev"

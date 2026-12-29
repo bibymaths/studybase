@@ -48,7 +48,7 @@ docker compose -f infra/docker-compose.yml up --build
 
 This starts:
 
-- **PostgreSQL** — schema auto-applied from `packages/db/schema.sql`
+- **PostgreSQL** — schema applied by the API's migrations at start-up
 - **FastAPI** — available at `http://localhost:8000`
 - **Next.js** — available at `http://localhost:3000`
 
@@ -97,11 +97,11 @@ platform-dev/
 │   │   └── scripts/     # CLI ingestion helpers
 │   └── web/          # Next.js frontend (TypeScript)
 ├── packages/
-│   ├── db/           # schema.sql + migrations
+│   ├── db/           # schema.sql (generated from the migrations)
 │   └── ui/           # Shared React component library
 ├── infra/
 │   └── docker-compose.yml
-└── docs/             # This documentation site (MkDocs)
+└── docs/             # This documentation site (Zensical)
 ```
 
 ---
@@ -113,6 +113,6 @@ Pull requests are welcome! Please open an issue first to discuss significant cha
 !!! tip "Developer setup"
     Install the docs dependencies and preview the site locally with:
     ```bash
-    pip install mkdocs-material mkdocstrings[python]
-    mkdocs serve
+    pip install -r requirements-docs.txt -e apps/api
+    zensical serve
     ```

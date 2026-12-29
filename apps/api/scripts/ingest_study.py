@@ -16,11 +16,8 @@ Exit codes:
   1 - validation or I/O error
   2 - database error
 """
-from __future__ import annotations
 
-from api import models
-from api.manifest_schema import StudyManifest
-from api.validate_dataset_qc import run_qc_pipeline
+from __future__ import annotations
 
 import asyncio
 import json
@@ -33,12 +30,18 @@ from pathlib import Path
 
 import pandas as pd
 from pydantic import ValidationError
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 # Allow running from the scripts/ subdirectory or directly from apps/api/
 _API_DIR = Path(__file__).resolve().parent.parent
 if str(_API_DIR) not in sys.path:
     sys.path.insert(0, str(_API_DIR))
+
+import models  # noqa: E402 (needs the sys.path entry above)
+from config import get_settings  # noqa: E402 (needs the sys.path entry above)
+from database import create_engine_for  # noqa: E402 (needs the sys.path entry above)
+from manifest_schema import StudyManifest  # noqa: E402 (needs the sys.path entry above)
+from validate_dataset_qc import run_qc_pipeline  # noqa: E402 (needs the sys.path entry above)
 
 # ---------------------------------------------------------------------------
 # Logging setup
@@ -56,27 +59,22 @@ logger = logging.getLogger("ingest_study")
 # Helper: read database URL from environment
 # ---------------------------------------------------------------------------
 
+
 def _get_database_url() -> str:
-    url = os.environ.get("DATABASE_URL")
-    if not url:
-        raise RuntimeError(
-            "DATABASE_URL environment variable is not set. "
-            "Example: postgresql+asyncpg://user:pass@host/db"
-        )
-    return url
+    """DATABASE_URL from the environment or .env, else the API's default (SQLite)."""
+    return os.environ.get("DATABASE_URL") or get_settings().database_url
 
 
 # ---------------------------------------------------------------------------
 # Pre-ingestion validation helpers
 # ---------------------------------------------------------------------------
 
+
 def validate_manifest(study_dir: Path) -> StudyManifest:
     """Parse and validate study_manifest.json against the Pydantic schema."""
     manifest_path = study_dir / "study_manifest.json"
     if not manifest_path.exists():
-        raise FileNotFoundError(
-            f"study_manifest.json not found in '{study_dir}'"
-        )
+        raise FileNotFoundError(f"study_manifest.json not found in '{study_dir}'")
 
     logger.info("Validating manifest: %s", manifest_path)
     raw_text = manifest_path.read_text(encoding="utf-8")
@@ -84,9 +82,7 @@ def validate_manifest(study_dir: Path) -> StudyManifest:
         raw = json.loads(raw_text)
     except json.JSONDecodeError as exc:
         logger.critical("Manifest JSON decoding failed: %s", exc)
-        raise ValueError(
-            f"study_manifest.json is not valid JSON: {exc}"
-        ) from exc
+        raise ValueError(f"study_manifest.json is not valid JSON: {exc}") from exc
 
     try:
         manifest = StudyManifest.model_validate(raw)
@@ -94,7 +90,9 @@ def validate_manifest(study_dir: Path) -> StudyManifest:
         logger.critical("Manifest validation failed:\n%s", exc)
         raise
 
-    logger.info("Manifest valid: study='%s', %d dataset(s)", manifest.study_name, len(manifest.datasets))
+    logger.info(
+        "Manifest valid: study='%s', %d dataset(s)", manifest.study_name, len(manifest.datasets)
+    )
     return manifest
 
 
@@ -133,16 +131,12 @@ def validate_matrix_csv(matrix_path: Path) -> pd.DataFrame:
     # Duplicate feature check
     if df.index.duplicated().any():
         dups = df.index[df.index.duplicated()].tolist()
-        raise ValueError(
-            f"Matrix '{matrix_path.name}' contains duplicate feature rows: {dups}"
-        )
+        raise ValueError(f"Matrix '{matrix_path.name}' contains duplicate feature rows: {dups}")
 
     # Duplicate sample column check
     if df.columns.duplicated().any():
         dups = df.columns[df.columns.duplicated()].tolist()
-        raise ValueError(
-            f"Matrix '{matrix_path.name}' contains duplicate sample columns: {dups}"
-        )
+        raise ValueError(f"Matrix '{matrix_path.name}' contains duplicate sample columns: {dups}")
 
     # Enforce all values are numeric (coerce then check)
     numeric_df = df.apply(pd.to_numeric, errors="coerce")
@@ -150,13 +144,8 @@ def validate_matrix_csv(matrix_path: Path) -> pd.DataFrame:
     if non_numeric_mask.any().any():
         # Vectorized extraction of offending (row, column) coordinates
         bad_series = non_numeric_mask.stack()
-        bad_cells = [
-            f"row='{r}', col='{c}'"
-            for r, c in bad_series[bad_series].index[:10]
-        ]
-        raise ValueError(
-            f"Matrix '{matrix_path.name}' contains non-float values: {bad_cells}"
-        )
+        bad_cells = [f"row='{r}', col='{c}'" for r, c in bad_series[bad_series].index[:10]]
+        raise ValueError(f"Matrix '{matrix_path.name}' contains non-float values: {bad_cells}")
 
     n_nan = int(numeric_df.isna().sum().sum())
     logger.info(
@@ -171,6 +160,7 @@ def validate_matrix_csv(matrix_path: Path) -> pd.DataFrame:
 # ---------------------------------------------------------------------------
 # Database insertion
 # ---------------------------------------------------------------------------
+
 
 async def ingest_study(
     study_dir: Path,
@@ -206,15 +196,11 @@ async def ingest_study(
             name=manifest.study_name,
             description=manifest.description,
             publication=(
-                manifest.publication.model_dump(exclude_none=True)
-                if manifest.publication
-                else None
+                manifest.publication.model_dump(exclude_none=True) if manifest.publication else None
             ),
             ontology=manifest.ontology.model_dump(exclude_none=True),
             accessions=(
-                manifest.accessions.model_dump(exclude_none=True)
-                if manifest.accessions
-                else None
+                manifest.accessions.model_dump(exclude_none=True) if manifest.accessions else None
             ),
         )
         session.add(study_row)
@@ -261,7 +247,9 @@ async def ingest_study(
         logger.info("Transaction committed successfully.")
 
     except Exception:
-        logger.error("Error during ingestion – rolling back transaction:\n%s", traceback.format_exc())
+        logger.error(
+            "Error during ingestion – rolling back transaction:\n%s", traceback.format_exc()
+        )
         await session.rollback()
         raise
 
@@ -330,9 +318,7 @@ async def _ingest_dataset(
     session.add_all(sample_rows)
     await session.flush()
 
-    sample_id_map: dict[str, int] = {
-        s.name: s.id for s in sample_rows
-    }
+    sample_id_map: dict[str, int] = {s.name: s.id for s in sample_rows}
     logger.info("Inserted %d sample(s) for dataset '%s'.", len(sample_rows), ds_manifest.name)
 
     # ------------------------------------------------------------------
@@ -350,9 +336,7 @@ async def _ingest_dataset(
     session.add_all(feature_rows)
     await session.flush()
 
-    feature_id_map: dict[str, int] = {
-        f.name: f.id for f in feature_rows
-    }
+    feature_id_map: dict[str, int] = {f.name: f.id for f in feature_rows}
     logger.info("Inserted %d feature(s) for dataset '%s'.", len(feature_rows), ds_manifest.name)
 
     # ------------------------------------------------------------------
@@ -426,6 +410,7 @@ def _infer_feature_type(modality: str) -> str:
 # Entry point
 # ---------------------------------------------------------------------------
 
+
 async def main(study_dir_str: str) -> None:
     study_dir = Path(study_dir_str).resolve()
     if not study_dir.is_dir():
@@ -469,7 +454,7 @@ async def main(study_dir_str: str) -> None:
         logger.critical("%s", exc)
         sys.exit(2)
 
-    engine = create_async_engine(db_url, echo=False)
+    engine = create_engine_for(db_url, echo=False)
     maker = async_sessionmaker(bind=engine, expire_on_commit=False, class_=AsyncSession)
 
     try:
@@ -487,7 +472,7 @@ async def main(study_dir_str: str) -> None:
     # abort the pipeline; the ingested data is preserved and the error is
     # logged so operators can re-run QA manually if needed.
     logger.info("=== Running background QA validation pipeline ===")
-    engine_qc = create_async_engine(db_url, echo=False)
+    engine_qc = create_engine_for(db_url, echo=False)
     maker_qc = async_sessionmaker(bind=engine_qc, expire_on_commit=False, class_=AsyncSession)
     qc_all_ok = True
     try:
@@ -531,7 +516,9 @@ async def main(study_dir_str: str) -> None:
     if qc_all_ok:
         logger.info("QA validation pipeline completed for all datasets.")
     else:
-        logger.warning("QA validation pipeline completed with one or more errors; see warnings above.")
+        logger.warning(
+            "QA validation pipeline completed with one or more errors; see warnings above."
+        )
 
     elapsed = time.monotonic() - start_time
 

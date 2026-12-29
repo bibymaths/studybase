@@ -1,4 +1,5 @@
 """Tests for the StudyManifest Pydantic v2 data contracts."""
+
 import pytest
 from pydantic import ValidationError
 
@@ -11,10 +12,10 @@ from manifest_schema import (
     StudyManifest,
 )
 
-
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
 
 def _base_manifest(**overrides) -> dict:
     """Return a minimal valid manifest dict."""
@@ -47,6 +48,7 @@ def _base_manifest(**overrides) -> dict:
 # FileResource
 # ---------------------------------------------------------------------------
 
+
 class TestFileResource:
     def test_valid(self):
         fr = FileResource(filename="matrix.csv", file_type="text/csv")
@@ -68,6 +70,7 @@ class TestFileResource:
 # ---------------------------------------------------------------------------
 # DatasetManifest
 # ---------------------------------------------------------------------------
+
 
 class TestDatasetManifest:
     def test_valid_rna_seq(self):
@@ -93,6 +96,7 @@ class TestDatasetManifest:
 # PublicationMeta
 # ---------------------------------------------------------------------------
 
+
 class TestPublicationMeta:
     def test_valid_pmid(self):
         p = PublicationMeta(pmid="1234567")
@@ -114,6 +118,7 @@ class TestPublicationMeta:
 # ---------------------------------------------------------------------------
 # OntologyTerms
 # ---------------------------------------------------------------------------
+
 
 class TestOntologyTerms:
     def test_valid_bto(self):
@@ -140,6 +145,7 @@ class TestOntologyTerms:
 # ---------------------------------------------------------------------------
 # RepositoryAccessions
 # ---------------------------------------------------------------------------
+
 
 class TestRepositoryAccessions:
     def test_valid_geo(self):
@@ -179,6 +185,7 @@ class TestRepositoryAccessions:
 # StudyManifest cross-validation
 # ---------------------------------------------------------------------------
 
+
 class TestStudyManifest:
     def test_valid_rna_seq_study(self):
         m = StudyManifest.model_validate(_base_manifest())
@@ -204,18 +211,14 @@ class TestStudyManifest:
 
     def test_ptm_missing_pride(self):
         data = _base_manifest()
-        data["datasets"] = [
-            {"name": "PTM ds", "modality": "ptm", "matrix_file": "matrix.csv"}
-        ]
+        data["datasets"] = [{"name": "PTM ds", "modality": "ptm", "matrix_file": "matrix.csv"}]
         data.pop("accessions", None)
         with pytest.raises(ValidationError, match="PRIDE"):
             StudyManifest.model_validate(data)
 
     def test_ptm_accession_satisfied(self):
         data = _base_manifest()
-        data["datasets"] = [
-            {"name": "PTM ds", "modality": "ptm", "matrix_file": "matrix.csv"}
-        ]
+        data["datasets"] = [{"name": "PTM ds", "modality": "ptm", "matrix_file": "matrix.csv"}]
         data["accessions"] = {"pride": "PXD000001"}
         m = StudyManifest.model_validate(data)
         assert m.accessions.pride == "PXD000001"

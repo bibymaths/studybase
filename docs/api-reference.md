@@ -51,7 +51,7 @@ These Pydantic models define the *external* API contract (request bodies and res
 
 ### `apps/api/models.py` — SQLAlchemy ORM Models
 
-These classes mirror the relational schema in `packages/db/schema.sql`.
+These classes are the schema; the Alembic migrations build it and `packages/db/schema.sql` is generated from them.
 
 ::: models.AuditLog
 
@@ -120,9 +120,9 @@ with open("docs/openapi.json", "w") as f:
     json.dump(app.openapi(), f, indent=2)
 ```
 
-### Embedding Swagger UI in MkDocs
+### Embedding Swagger UI in the docs site
 
-Add the following HTML block to any Markdown page to render an interactive Swagger UI panel directly inside the MkDocs site:
+Add the following HTML block to any Markdown page to render an interactive Swagger UI panel directly inside the documentation site:
 
 ```html
 <!-- docs/openapi-ui.md -->
@@ -142,9 +142,9 @@ Add the following HTML block to any Markdown page to render an interactive Swagg
 </script>
 ```
 
-> **Note:** Place `openapi.json` in the `docs/` directory so MkDocs copies it to the built site automatically. The `url: "openapi.json"` setting in the examples above will then load that file from the generated site.
+> **Note:** Place `openapi.json` in the `docs/` directory so Zensical copies it to the built site automatically. The `url: "openapi.json"` setting in the examples above will then load that file from the generated site.
 
-### Embedding ReDoc in MkDocs
+### Embedding ReDoc in the docs site
 
 ```html
 <!-- docs/redoc.md -->
@@ -177,4 +177,4 @@ Add the following HTML block to any Markdown page to render an interactive Swagg
 | `GET` | `/audit-logs` | Paginated audit log |
 
 !!! info "Admin endpoints"
-    All `/admin/*` endpoints require `Authorization: Bearer <ADMIN_API_KEY>` where `ADMIN_API_KEY` is the value set in the API's environment configuration.
+    Every write (`DELETE /studies/{id}`, `DELETE /datasets/{id}`, `DELETE /measurements/{id}`, `POST /datasets/{id}/new-version`), all `/admin/*` endpoints and `GET /audit-logs` require `Authorization: Bearer <ADMIN_API_KEY>`, where `ADMIN_API_KEY` is set in the API's environment. The API answers `403` when no key is configured, `401` when no token is sent and `403` when the token is wrong. Each write adds an `audit_logs` row naming the user (`admin` for the shared key).

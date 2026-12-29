@@ -10,7 +10,7 @@ platform-dev/
 │   ├── api/          # Python / FastAPI backend
 │   └── web/          # Next.js 14 App Router frontend
 ├── packages/
-│   ├── db/           # PostgreSQL schema (schema.sql)
+│   ├── db/           # schema.sql, generated from the migrations (reference only)
 │   └── ui/           # Shared React component library (@bioinfo/ui)
 └── infra/
     └── docker-compose.yml
@@ -28,9 +28,9 @@ platform-dev/
 | `database.py` | Async engine, session factory, dependency injection |
 | `config.py` | Pydantic-settings configuration with env var override |
 
-### Database (`packages/db/schema.sql`)
+### Database (`apps/api/models.py` + `apps/api/alembic/`)
 
-Plain PostgreSQL. Core entities: `studies → datasets → (timepoints, samples, features, measurements, files)`. Modality extensions: `gene_features`, `expression_measurements`, `proteins`, `peptides`, `ptm_sites`, `ptm_measurements`.
+SQLite by default, PostgreSQL through `DATABASE_URL`. The models are the one source of the schema; Alembic migrations in `apps/api/alembic/versions` build and upgrade databases, and `packages/db/schema.sql` is generated from them for reference. Core entities: `studies → datasets → (timepoints, samples, features, measurements, files)`. Modality extensions: `gene_features`, `expression_measurements`, `proteins`, `peptides`, `ptm_sites`, `ptm_measurements`.
 
 ### Frontend (`apps/web`)
 
@@ -130,9 +130,10 @@ cd infra
 docker compose up --build -d
 ```
 
-> **Schema initialisation**: `packages/db/schema.sql` is automatically applied by
-> PostgreSQL on first start via the `docker-entrypoint-initdb.d` mount.
-> No manual schema step is needed.
+> **Schema initialisation**: the API applies the Alembic migrations when it starts
+> (`alembic upgrade head`). No manual schema step is needed. A database created
+> from the old `schema.sql` must be marked once with
+> `docker compose exec api python db_migrate.py stamp 0001`.
 
 ```bash
 # Seed dummy data (run once after the first start, from the repo root):
@@ -156,8 +157,10 @@ cd apps/api
 # Create a virtual environment:
 python -m venv .venv && source .venv/bin/activate
 
-# Install dependencies:
-pip install -r requirements.txt
+# Install dependencies (the postgres extra adds the asyncpg driver):
+pip install -e ".[postgres]"
+# or, with uv and the committed lock file:
+# uv sync --extra postgres
 
 # Configure database (copy and edit as needed):
 cp .env.example .env  # or export DATABASE_URL directly
@@ -172,10 +175,10 @@ DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:5432/bioinfo pytho
 ### Run frontend outside Docker
 
 ```bash
+# Install dependencies from the repository root (npm workspaces:
+# apps/web and packages/ui share one lock file):
+npm ci
 cd apps/web
-
-# Install dependencies:
-npm install
 
 # Create a .env.local file:
 # API_INTERNAL_URL=http://localhost:8000
@@ -189,7 +192,7 @@ npm run dev
 
 ```bash
 cd apps/api
-pip install -r requirements.txt
+pip install -e ".[dev]"   # or: uv sync --extra dev
 pytest
 ```
 
@@ -405,7 +408,7 @@ Use `docker compose` (plugin) not `docker-compose` (standalone). The standalone 
 
 ### Schema / seed failures
 
-`seed.py` splits `schema.sql` using a helper (`_split_sql_statements()` in `apps/api/seed.py`) that tokenises the file and skips semicolons inside dollar-quoted PL/pgSQL blocks (`$$...$$`), ensuring each statement is executed individually (asyncpg does not accept multi-statement prepared queries). Table creation order in `schema.sql` matches foreign key dependencies.
+`seed.py` first runs the migrations (`alembic upgrade head`) on the configured database, then inserts the dummy studies. If it fails with a constraint error, check that the database was built by the migrations (or stamped with `python db_migrate.py stamp 0001`).
 
 ### Pydantic v2 migration
 
