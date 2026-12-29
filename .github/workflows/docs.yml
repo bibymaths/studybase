@@ -8,15 +8,19 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
   pages: write
   id-token: write
 
-jobs:
-  deploy:
-    name: Build and deploy MkDocs site
-    runs-on: ubuntu-latest
+# One deployment at a time; a newer push replaces a queued one.
+concurrency:
+  group: pages
+  cancel-in-progress: false
 
+jobs:
+  build:
+    name: Build the documentation site (Zensical)
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -26,19 +30,29 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.12"
           cache: pip
+          cache-dependency-path: requirements-docs.txt
 
-      - name: Install MkDocs and dependencies
-        run: |
-          pip install --upgrade pip
-          pip install \
-            mkdocs-material \
-            mkdocstrings[python] \
-            pymdown-extensions
+      - name: Install Zensical (pinned) and the API (for mkdocstrings)
+        run: pip install -r requirements-docs.txt -e apps/api
 
-      - name: Install API dependencies (for mkdocstrings introspection)
-        run: pip install -e "apps/api"
+      - name: Build the site
+        run: zensical build --strict
 
-      - name: Build and deploy to GitHub Pages
-        run: mkdocs gh-deploy --force --clean --verbose
+      - name: Upload the site as a Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v4

@@ -101,7 +101,7 @@ platform-dev/
 │   └── ui/           # Shared React component library
 ├── infra/
 │   └── docker-compose.yml
-└── docs/             # This documentation site (MkDocs)
+└── docs/             # This documentation site (Zensical)
 ```
 
 ---
@@ -113,6 +113,6 @@ Pull requests are welcome! Please open an issue first to discuss significant cha
 !!! tip "Developer setup"
     Install the docs dependencies and preview the site locally with:
     ```bash
-    pip install mkdocs-material mkdocstrings[python]
-    mkdocs serve
+    pip install -r requirements-docs.txt -e apps/api
+    zensical serve
     ```

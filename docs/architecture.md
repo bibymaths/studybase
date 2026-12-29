@@ -110,7 +110,7 @@ Key frontend components:
 |---|---|
 | Read endpoints | Public (no authentication required) |
 | Writes, admin / curator endpoints and `GET /audit-logs` | `Authorization: Bearer <ADMIN_API_KEY>`; `403` when the key is not configured on the server, `401` when no token is sent, `403` when the token is wrong. Every write made through the API adds an `audit_logs` row with the acting user. |
-| GitHub Pages deployment | GitHub Actions workflow running `mkdocs gh-deploy`, pushing built site to the `gh-pages` branch with `permissions: contents: write` |
+| GitHub Pages deployment | GitHub Actions workflow (`docs.yml`): `zensical build --strict`, then `actions/upload-pages-artifact` and `actions/deploy-pages` (permissions `pages: write`, `id-token: write`); no `gh-pages` branch |
 
 ---
 

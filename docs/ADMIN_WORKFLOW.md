@@ -9,10 +9,10 @@
 
 1. [The Morning Spin-Up](#1-the-morning-spin-up)
 2. [The Curation Loop](#2-the-curation-loop)
-3. [UI Verification — The "Eyeball" Test](#3-ui-verification--the-eyeball-test)
-4. [Debugging & Fixing — The "Oh No" Scenarios](#4-debugging--fixing--the-oh-no-scenarios)
-5. [The Evening Teardown & Backup](#5-the-evening-teardown--backup)
-6. [Data Lifecycle & System Maintenance](#6-data-lifecycle--system-maintenance)
+3. [UI Verification — The "Eyeball" Test](#3-ui-verification-the-eyeball-test)
+4. [Debugging & Fixing — The "Oh No" Scenarios](#4-debugging-fixing-the-oh-no-scenarios)
+5. [The Evening Teardown & Backup](#5-the-evening-teardown-backup)
+6. [Data Lifecycle & System Maintenance](#6-data-lifecycle-system-maintenance)
 
 ---
 

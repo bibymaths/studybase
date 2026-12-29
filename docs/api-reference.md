@@ -120,9 +120,9 @@ with open("docs/openapi.json", "w") as f:
     json.dump(app.openapi(), f, indent=2)
 ```
 
-### Embedding Swagger UI in MkDocs
+### Embedding Swagger UI in the docs site
 
-Add the following HTML block to any Markdown page to render an interactive Swagger UI panel directly inside the MkDocs site:
+Add the following HTML block to any Markdown page to render an interactive Swagger UI panel directly inside the documentation site:
 
 ```html
 <!-- docs/openapi-ui.md -->
@@ -142,9 +142,9 @@ Add the following HTML block to any Markdown page to render an interactive Swagg
 </script>
 ```
 
-> **Note:** Place `openapi.json` in the `docs/` directory so MkDocs copies it to the built site automatically. The `url: "openapi.json"` setting in the examples above will then load that file from the generated site.
+> **Note:** Place `openapi.json` in the `docs/` directory so Zensical copies it to the built site automatically. The `url: "openapi.json"` setting in the examples above will then load that file from the generated site.
 
-### Embedding ReDoc in MkDocs
+### Embedding ReDoc in the docs site
 
 ```html
 <!-- docs/redoc.md -->

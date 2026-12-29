@@ -1,0 +1,7 @@
+# Tools to build the documentation site with Zensical (zensical build --strict).
+# Configuration: zensical.toml.  The API itself is installed too
+# (pip install -e apps/api) so mkdocstrings can document its modules.
+zensical==0.1.8
+mkdocstrings[python]==1.0.8
+mkdocstrings-python==2.0.12
+pymdown-extensions==14.1
