@@ -19,11 +19,12 @@ Usage::
 
     python seed.py
 """
+
 from __future__ import annotations
 
 import asyncio
 import random
-from datetime import datetime, timezone, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import insert
@@ -39,7 +40,6 @@ from manifest_schema import (
     RepositoryAccessions,
     StudyManifest,
 )
-
 
 # ---------------------------------------------------------------------------
 # Reproducible random seed so tests get consistent data.
@@ -61,6 +61,7 @@ async def reset_schema() -> None:
 # ---------------------------------------------------------------------------
 # Helpers for building manifest-validated JSONB blobs
 # ---------------------------------------------------------------------------
+
 
 def _build_study_jsonb(
     *,
@@ -89,14 +90,10 @@ def _build_study_jsonb(
     return {
         "ontology": manifest.ontology.model_dump(exclude_none=True),
         "publication": (
-            manifest.publication.model_dump(exclude_none=True)
-            if manifest.publication
-            else None
+            manifest.publication.model_dump(exclude_none=True) if manifest.publication else None
         ),
         "accessions": (
-            manifest.accessions.model_dump(exclude_none=True)
-            if manifest.accessions
-            else None
+            manifest.accessions.model_dump(exclude_none=True) if manifest.accessions else None
         ),
     }
 
@@ -137,9 +134,10 @@ async def _bulk_insert_measurements(
 # Per-study seed functions
 # ---------------------------------------------------------------------------
 
+
 async def _seed_study1_rnaseq_massive(session: Any) -> models.Study:
     """Study 1 – Massive RNA-seq: 10 000 features × 50 samples, human liver."""
-    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    now = datetime.now(UTC).replace(tzinfo=None)
 
     # Build and validate manifest JSONB blobs.
     placeholder_file = FileResource(filename="rnaseq_matrix.csv", file_type="text/csv")
@@ -147,7 +145,10 @@ async def _seed_study1_rnaseq_massive(session: Any) -> models.Study:
         name="Liver RNA-seq Dataset",
         modality="rna_seq",
         matrix_file="rnaseq_matrix.csv",
-        description="High-throughput bulk RNA-seq profiling of human hepatocellular carcinoma vs. normal liver",
+        description=(
+            "High-throughput bulk RNA-seq profiling of human hepatocellular "
+            "carcinoma vs. normal liver"
+        ),
     )
     ontology = OntologyTerms(
         ncbi_taxon_id=9606,
@@ -188,7 +189,10 @@ async def _seed_study1_rnaseq_massive(session: Any) -> models.Study:
     dataset = models.Dataset(
         study_id=study.id,
         name="Liver RNA-seq Dataset",
-        description="High-throughput bulk RNA-seq profiling of human hepatocellular carcinoma vs. normal liver",
+        description=(
+            "High-throughput bulk RNA-seq profiling of human hepatocellular "
+            "carcinoma vs. normal liver"
+        ),
         modality="rna_seq",
         status="ok",
         version=1,
@@ -277,7 +281,7 @@ async def _seed_study1_rnaseq_massive(session: Any) -> models.Study:
 
 async def _seed_study2_timeseries_hours(session: Any) -> models.Study:
     """Study 2 – Time-series (hours): human serum cell-stress response, 8 timepoints."""
-    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    now = datetime.now(UTC).replace(tzinfo=None)
 
     hour_points = [0, 1, 2, 4, 6, 8, 12, 24]
     n_genes = 500
@@ -300,7 +304,9 @@ async def _seed_study2_timeseries_hours(session: Any) -> models.Study:
 
     jsonb = _build_study_jsonb(
         study_name="Serum Shock Time-Series (Hours)",
-        description="Gene expression kinetics after serum shock in HeLa cells, sampled at 8 timepoints",
+        description=(
+            "Gene expression kinetics after serum shock in HeLa cells, sampled at 8 timepoints"
+        ),
         datasets=[dataset_manifest],
         file_resources=[placeholder_file],
         ontology=ontology,
@@ -309,7 +315,9 @@ async def _seed_study2_timeseries_hours(session: Any) -> models.Study:
 
     study = models.Study(
         name="Serum Shock Time-Series (Hours)",
-        description="Gene expression kinetics after serum shock in HeLa cells, sampled at 8 timepoints",
+        description=(
+            "Gene expression kinetics after serum shock in HeLa cells, sampled at 8 timepoints"
+        ),
         ontology=jsonb["ontology"],
         publication=jsonb["publication"],
         accessions=jsonb["accessions"],
@@ -419,7 +427,7 @@ async def _seed_study2_timeseries_hours(session: Any) -> models.Study:
 
 async def _seed_study3_timeseries_days(session: Any) -> models.Study:
     """Study 3 – Time-series (days): mouse embryonic brain development, 7 timepoints."""
-    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    now = datetime.now(UTC).replace(tzinfo=None)
 
     day_points = [1, 2, 3, 5, 7, 10, 14]
     n_genes = 800
@@ -572,7 +580,7 @@ async def _seed_study3_timeseries_days(session: Any) -> models.Study:
 
 async def _seed_study4_ptm_phosphoproteomics(session: Any) -> models.Study:
     """Study 4 – Phosphoproteomics / PTM: human blood kinome, PRIDE accessions."""
-    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    now = datetime.now(UTC).replace(tzinfo=None)
 
     n_proteins = 30
     peptides_per_protein = 4
@@ -595,7 +603,10 @@ async def _seed_study4_ptm_phosphoproteomics(session: Any) -> models.Study:
         mod_unimod=unimod_ids,
     )
     publication = PublicationMeta(
-        title="Phosphoproteomics reveals cytokine-driven kinase network rewiring in human immune cells",
+        title=(
+            "Phosphoproteomics reveals cytokine-driven kinase network rewiring "
+            "in human immune cells"
+        ),
         pmid="36123456",
         doi="10.1074/mcp.RA123.000001",
         journal="Molecular & Cellular Proteomics",
@@ -660,10 +671,36 @@ async def _seed_study4_ptm_phosphoproteomics(session: Any) -> models.Study:
 
     # Proteins → Peptides → PTM sites
     kinase_names = [
-        "EGFR", "MAPK1", "AKT1", "MTOR", "CDK2", "JAK2", "STAT3", "PIK3CA",
-        "BRAF", "RAF1", "MEK1", "ERK2", "P38A", "JNK1", "IKBKa", "RELA",
-        "SRC", "LCK", "ZAP70", "BTK", "SYK", "IRAK4", "TRAF6", "MYD88",
-        "RIPK2", "NFKB1", "IKBKG", "MAP3K7", "TAOK1", "DYRK1A",
+        "EGFR",
+        "MAPK1",
+        "AKT1",
+        "MTOR",
+        "CDK2",
+        "JAK2",
+        "STAT3",
+        "PIK3CA",
+        "BRAF",
+        "RAF1",
+        "MEK1",
+        "ERK2",
+        "P38A",
+        "JNK1",
+        "IKBKa",
+        "RELA",
+        "SRC",
+        "LCK",
+        "ZAP70",
+        "BTK",
+        "SYK",
+        "IRAK4",
+        "TRAF6",
+        "MYD88",
+        "RIPK2",
+        "NFKB1",
+        "IKBKG",
+        "MAP3K7",
+        "TAOK1",
+        "DYRK1A",
     ][:n_proteins]
 
     ptm_site_features: list[models.Feature] = []
@@ -772,7 +809,7 @@ async def _seed_study4_ptm_phosphoproteomics(session: Any) -> models.Study:
 
 async def _seed_study5_multiomics_celegans(session: Any) -> models.Study:
     """Study 5 – Multi-omics *C. elegans*: RNA-seq + PTM aging study."""
-    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    now = datetime.now(UTC).replace(tzinfo=None)
 
     n_genes = 1_000
     n_proteins = 50
@@ -1030,6 +1067,7 @@ async def _seed_study5_multiomics_celegans(session: Any) -> models.Study:
 # ---------------------------------------------------------------------------
 # Main orchestrator
 # ---------------------------------------------------------------------------
+
 
 async def seed_data() -> None:
     """Insert all five dummy studies into the database."""

@@ -6,26 +6,27 @@ Alembic migration (``alembic revision --autogenerate``) and regenerate
 ``packages/db/schema.sql`` (``python scripts/dump_schema.py``); the test suite
 checks that the models, the migrations and schema.sql agree.
 """
+
 from __future__ import annotations
 
 from sqlalchemy import (
-    Column,
-    BigInteger,
-    Integer,
-    String,
-    Text,
-    Double,
-    Boolean,
-    ForeignKey,
     JSON,
-    DateTime,
+    BigInteger,
+    Boolean,
     CheckConstraint,
+    Column,
+    DateTime,
+    Double,
+    ForeignKey,
     Index,
-    false as sa_false,
+    Integer,
+    Text,
     func,
-    text as sa_text,
 )
-from sqlalchemy.dialects.postgresql import JSONB as _PG_JSONB, TSVECTOR as _PG_TSVECTOR
+from sqlalchemy import false as sa_false
+from sqlalchemy import text as sa_text
+from sqlalchemy.dialects.postgresql import JSONB as _PG_JSONB
+from sqlalchemy.dialects.postgresql import TSVECTOR as _PG_TSVECTOR
 from sqlalchemy.orm import relationship
 
 import search_fts
@@ -64,7 +65,9 @@ class AuditLog(Base):
     user_id = Column(Text)
 
     __table_args__ = (
-        CheckConstraint("operation IN ('INSERT','UPDATE','DELETE')", name="audit_logs_operation_check"),
+        CheckConstraint(
+            "operation IN ('INSERT','UPDATE','DELETE')", name="audit_logs_operation_check"
+        ),
         Index("idx_audit_logs_table_record", "table_name", "record_id"),
     )
 
@@ -331,9 +334,7 @@ class TranscriptFeature(Base):
     __tablename__ = "transcript_features"
 
     feature_id = Column(_FK_TYPE, ForeignKey("features.id", ondelete="CASCADE"), primary_key=True)
-    gene_feature_id = Column(
-        _FK_TYPE, ForeignKey("gene_features.feature_id", ondelete="CASCADE")
-    )
+    gene_feature_id = Column(_FK_TYPE, ForeignKey("gene_features.feature_id", ondelete="CASCADE"))
     transcript_id = Column(Text)
     transcript_name = Column(Text)
     isoform = Column(Text)
@@ -347,7 +348,9 @@ class ExpressionMeasurement(Base):
 
     id = Column(_PK_TYPE, primary_key=True, autoincrement=True)
     sample_id = Column(_FK_TYPE, ForeignKey("samples.id", ondelete="CASCADE"), nullable=False)
-    gene_feature_id = Column(_FK_TYPE, ForeignKey("gene_features.feature_id", ondelete="CASCADE"), nullable=False)
+    gene_feature_id = Column(
+        _FK_TYPE, ForeignKey("gene_features.feature_id", ondelete="CASCADE"), nullable=False
+    )
     count_value = Column(Double)
     tpm_value = Column(Double)
 
@@ -401,7 +404,9 @@ class PtmMeasurement(Base):
 
     id = Column(_PK_TYPE, primary_key=True, autoincrement=True)
     sample_id = Column(_FK_TYPE, ForeignKey("samples.id", ondelete="CASCADE"), nullable=False)
-    ptm_feature_id = Column(_FK_TYPE, ForeignKey("ptm_sites.feature_id", ondelete="CASCADE"), nullable=False)
+    ptm_feature_id = Column(
+        _FK_TYPE, ForeignKey("ptm_sites.feature_id", ondelete="CASCADE"), nullable=False
+    )
     intensity = Column(Double, nullable=False)
     log2ratio = Column(Double)
 

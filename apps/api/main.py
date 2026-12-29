@@ -5,6 +5,7 @@ This module wires up the API endpoints and dependency injection.
 Endpoints implement cursor-based pagination and simple filtering to
 expose the relational data stored in PostgreSQL.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -15,20 +16,20 @@ import re
 import secrets
 import tempfile
 import zipfile
-from datetime import datetime, timezone
-from typing import Optional, List, Dict, Any, Tuple
-
+from collections import deque
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
+
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, StreamingResponse
-from fastapi import FastAPI, Depends, HTTPException, Query, Request
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import ValidationError
-from sqlalchemy import select, and_, asc, or_, func, String
+from sqlalchemy import String, and_, asc, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
-from collections import deque
-from contextlib import asynccontextmanager
 
 import audit
 import db_migrate
@@ -37,6 +38,7 @@ import models
 import schemas
 import search_fts
 from database import get_session
+
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
@@ -53,10 +55,10 @@ app = FastAPI(title="Bioinformatics Platform API", version="0.1.0", lifespan=lif
 
 
 def get_paginated_query(
-        model: Any,
-        filters: List[Any] | None,
-        limit: int,
-        cursor: Optional[int],
+    model: Any,
+    filters: list[Any] | None,
+    limit: int,
+    cursor: int | None,
 ):
     """Construct a SQLAlchemy select with cursor pagination."""
     stmt = select(model)
@@ -76,7 +78,7 @@ ADMIN_USER = "admin"
 
 
 async def require_admin_key(
-    credentials: Optional[HTTPAuthorizationCredentials] = Depends(_http_bearer),
+    credentials: HTTPAuthorizationCredentials | None = Depends(_http_bearer),
 ) -> str:
     """Require the admin bearer token; return the acting user's id.
 
@@ -88,6 +90,7 @@ async def require_admin_key(
     * Wrong token: **403**.
     """
     from config import get_settings
+
     settings = get_settings()
     if not settings.admin_api_key:
         raise HTTPException(
@@ -105,11 +108,11 @@ async def require_admin_key(
     return ADMIN_USER
 
 
-@app.get("/studies", response_model=Dict[str, Any])
+@app.get("/studies", response_model=dict[str, Any])
 async def list_studies(
-        limit: int = Query(50, gt=0, le=100),
-        cursor: Optional[int] = Query(None),
-        session: AsyncSession = Depends(get_session),
+    limit: int = Query(50, gt=0, le=100),
+    cursor: int | None = Query(None),
+    session: AsyncSession = Depends(get_session),
 ):
     """Return a paginated list of active (non-deleted) studies."""
     filters = [models.Study.is_deleted.is_(False)]
@@ -126,14 +129,14 @@ async def list_studies(
     }
 
 
-@app.get("/datasets", response_model=Dict[str, Any])
+@app.get("/datasets", response_model=dict[str, Any])
 async def list_datasets(
-        study_id: Optional[int] = Query(None, description="Filter by study ID"),
-        version_tag: Optional[str] = Query(None, description="Filter by version tag (e.g. v1, v2)"),
-        include_archived: bool = Query(False, description="Include archived (non-latest) versions"),
-        limit: int = Query(50, gt=0, le=100),
-        cursor: Optional[int] = Query(None),
-        session: AsyncSession = Depends(get_session),
+    study_id: int | None = Query(None, description="Filter by study ID"),
+    version_tag: str | None = Query(None, description="Filter by version tag (e.g. v1, v2)"),
+    include_archived: bool = Query(False, description="Include archived (non-latest) versions"),
+    limit: int = Query(50, gt=0, le=100),
+    cursor: int | None = Query(None),
+    session: AsyncSession = Depends(get_session),
 ):
     filters = [models.Dataset.is_deleted.is_(False)]
     if study_id is not None:
@@ -155,10 +158,10 @@ async def list_datasets(
     }
 
 
-@app.get("/datasets/{dataset_id}", response_model=Dict[str, Any])
+@app.get("/datasets/{dataset_id}", response_model=dict[str, Any])
 async def get_dataset(
-        dataset_id: int,
-        session: AsyncSession = Depends(get_session),
+    dataset_id: int,
+    session: AsyncSession = Depends(get_session),
 ):
     """Return a single dataset including its QC metrics."""
     stmt = select(models.Dataset).where(
@@ -172,10 +175,10 @@ async def get_dataset(
     return schemas.DatasetDetail.model_validate(dataset).model_dump()
 
 
-@app.get("/datasets/{dataset_id}/versions", response_model=Dict[str, Any])
+@app.get("/datasets/{dataset_id}/versions", response_model=dict[str, Any])
 async def list_dataset_versions(
-        dataset_id: int,
-        session: AsyncSession = Depends(get_session),
+    dataset_id: int,
+    session: AsyncSession = Depends(get_session),
 ):
     """Return all versions of the dataset family that includes dataset_id.
 
@@ -242,11 +245,11 @@ async def list_dataset_versions(
     }
 
 
-@app.post("/datasets/{dataset_id}/new-version", response_model=Dict[str, Any])
+@app.post("/datasets/{dataset_id}/new-version", response_model=dict[str, Any])
 async def create_dataset_version(
-        dataset_id: int,
-        user: str = Depends(require_admin_key),
-        session: AsyncSession = Depends(get_session),
+    dataset_id: int,
+    user: str = Depends(require_admin_key),
+    session: AsyncSession = Depends(get_session),
 ):
     """Create a new version of an existing dataset.
 
@@ -287,26 +290,33 @@ async def create_dataset_version(
         version_tag=f"v{new_version}",
         is_archived=False,
         previous_version_id=current.id,
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     session.add(new_dataset)
 
     # Archive the current version.
     old_state = audit.snapshot(current)
     current.is_archived = True
-    current.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    current.updated_at = datetime.now(UTC).replace(tzinfo=None)
 
     try:
         await session.flush()
         await audit.record(
-            session, table_name="datasets", record_id=current.id,
-            operation="UPDATE", user_id=user,
-            old_data=old_state, new_data=audit.snapshot(current),
+            session,
+            table_name="datasets",
+            record_id=current.id,
+            operation="UPDATE",
+            user_id=user,
+            old_data=old_state,
+            new_data=audit.snapshot(current),
         )
         await audit.record(
-            session, table_name="datasets", record_id=new_dataset.id,
-            operation="INSERT", user_id=user,
+            session,
+            table_name="datasets",
+            record_id=new_dataset.id,
+            operation="INSERT",
+            user_id=user,
             new_data=audit.snapshot(new_dataset),
         )
         await session.commit()
@@ -320,17 +330,19 @@ async def create_dataset_version(
     return schemas.DatasetDetail.model_validate(new_dataset).model_dump()
 
 
-@app.get("/samples", response_model=Dict[str, Any])
+@app.get("/samples", response_model=dict[str, Any])
 async def list_samples(
-        dataset_id: Optional[int] = Query(None, description="Filter by dataset ID"),
-        limit: int = Query(50, gt=0, le=100),
-        cursor: Optional[int] = Query(None),
-        session: AsyncSession = Depends(get_session),
+    dataset_id: int | None = Query(None, description="Filter by dataset ID"),
+    limit: int = Query(50, gt=0, le=100),
+    cursor: int | None = Query(None),
+    session: AsyncSession = Depends(get_session),
 ):
     filters = []
     if dataset_id is not None:
         filters.append(models.Sample.dataset_id == dataset_id)
-    stmt = get_paginated_query(models.Sample, filters, limit, cursor).options(selectinload(models.Sample.timepoint))
+    stmt = get_paginated_query(models.Sample, filters, limit, cursor).options(
+        selectinload(models.Sample.timepoint)
+    )
     result = await session.execute(stmt)
     items = result.scalars().all()
     next_cursor = None
@@ -343,13 +355,13 @@ async def list_samples(
     }
 
 
-@app.get("/features", response_model=Dict[str, Any])
+@app.get("/features", response_model=dict[str, Any])
 async def list_features(
-        dataset_id: Optional[int] = Query(None, description="Filter by dataset ID"),
-        feature_type: Optional[str] = Query(None),
-        limit: int = Query(50, gt=0, le=100),
-        cursor: Optional[int] = Query(None),
-        session: AsyncSession = Depends(get_session),
+    dataset_id: int | None = Query(None, description="Filter by dataset ID"),
+    feature_type: str | None = Query(None),
+    limit: int = Query(50, gt=0, le=100),
+    cursor: int | None = Query(None),
+    session: AsyncSession = Depends(get_session),
 ):
     filters = []
     if dataset_id is not None:
@@ -369,13 +381,13 @@ async def list_features(
     }
 
 
-@app.get("/measurements", response_model=Dict[str, Any])
+@app.get("/measurements", response_model=dict[str, Any])
 async def list_measurements(
-        sample_id: Optional[int] = Query(None),
-        feature_id: Optional[int] = Query(None),
-        limit: int = Query(100, gt=0, le=1000),
-        cursor: Optional[int] = Query(None),
-        session: AsyncSession = Depends(get_session),
+    sample_id: int | None = Query(None),
+    feature_id: int | None = Query(None),
+    limit: int = Query(100, gt=0, le=1000),
+    cursor: int | None = Query(None),
+    session: AsyncSession = Depends(get_session),
 ):
     filters = [models.Measurement.is_deleted.is_(False)]
     if sample_id is not None:
@@ -394,13 +406,14 @@ async def list_measurements(
         "next_cursor": next_cursor,
     }
 
+
 @app.get("/datasets/{dataset_id}/matrix", response_model=schemas.MatrixResponse)
 async def get_dataset_matrix(
     dataset_id: int,
     limit: int = Query(50, gt=0, le=500, description="Max number of features to return per page"),
     offset: int = Query(0, ge=0, description="Number of features to skip (cursor position)"),
-    feature_ids: Optional[List[int]] = Query(None, description="Restrict to specific feature IDs"),
-    measurement_type: Optional[str] = Query(None),
+    feature_ids: list[int] | None = Query(None, description="Restrict to specific feature IDs"),
+    measurement_type: str | None = Query(None),
     session: AsyncSession = Depends(get_session),
 ):
     """Return a paginated sparse-matrix slice for a dataset.
@@ -504,7 +517,7 @@ async def get_dataset_matrix(
     # ------------------------------------------------------------------ #
     # 5. Build empty response when there are no samples or features
     # ------------------------------------------------------------------ #
-    next_offset: Optional[int] = None
+    next_offset: int | None = None
     if offset + limit < total_features:
         next_offset = offset + limit
 
@@ -543,21 +556,17 @@ async def get_dataset_matrix(
         .order_by(models.Measurement.feature_id, models.Measurement.sample_id)
     )
     if measurement_type:
-        meas_stmt = meas_stmt.where(
-            models.Measurement.measurement_type == measurement_type
-        )
+        meas_stmt = meas_stmt.where(models.Measurement.measurement_type == measurement_type)
 
     meas_result = await session.execute(meas_stmt)
     # Build lookup: (feature_id, sample_id) -> value
-    lookup: Dict[tuple, float] = {(row.feature_id, row.sample_id): row.value for row in meas_result}
+    lookup: dict[tuple, float] = {(row.feature_id, row.sample_id): row.value for row in meas_result}
 
     # ------------------------------------------------------------------ #
     # 7. Flatten to 1-D measurement array (feature-major order)
     # ------------------------------------------------------------------ #
-    flat_measurements: List[Optional[float]] = [
-        lookup.get((fid, sid))
-        for fid in feature_id_page
-        for sid in sample_ids
+    flat_measurements: list[float | None] = [
+        lookup.get((fid, sid)) for fid in feature_id_page for sid in sample_ids
     ]
 
     return schemas.MatrixResponse(
@@ -641,7 +650,7 @@ async def export_dataset(
     # 3. Fetch non-deleted measurements and build (feature_id, sample_id)
     #    lookup table for O(1) access during CSV construction
     # ------------------------------------------------------------------
-    lookup: Dict[tuple, float] = {}
+    lookup: dict[tuple, float] = {}
     if features and samples:
         feature_ids = [f.id for f in features]
         sample_ids = [s.id for s in samples]
@@ -673,7 +682,7 @@ async def export_dataset(
     writer.writerow([""] + [s.name for s in samples])
     # Data rows: feature name followed by measurement values (empty string for NaN)
     for feat in features:
-        row: List[Any] = [feat.name]
+        row: list[Any] = [feat.name]
         for samp in samples:
             val = lookup.get((feat.id, samp.id))
             row.append("" if val is None else val)
@@ -682,9 +691,9 @@ async def export_dataset(
     # ------------------------------------------------------------------
     # 5. Reconstruct study_manifest.json from DB JSONB fields
     # ------------------------------------------------------------------
-    ontology_data: Dict[str, Any] = study.ontology or {}
+    ontology_data: dict[str, Any] = study.ontology or {}
     # Build ontology block, omitting None values for optional fields
-    ontology_block: Dict[str, Any] = {
+    ontology_block: dict[str, Any] = {
         "ncbi_taxon_id": ontology_data.get("ncbi_taxon_id"),
     }
     for opt_key in ("tissue_bto", "disease_mondo", "mod_unimod"):
@@ -693,7 +702,7 @@ async def export_dataset(
             ontology_block[opt_key] = val
 
     # Dataset entry within the manifest
-    dataset_entry: Dict[str, Any] = {
+    dataset_entry: dict[str, Any] = {
         "name": dataset.name,
         "modality": dataset.modality,
         "matrix_file": csv_filename,
@@ -703,7 +712,7 @@ async def export_dataset(
     if dataset.time_unit:
         dataset_entry["time_unit"] = dataset.time_unit
 
-    manifest_dict: Dict[str, Any] = {
+    manifest_dict: dict[str, Any] = {
         "study_name": study.name,
         "file_resources": [
             {
@@ -718,12 +727,12 @@ async def export_dataset(
     if study.description is not None:
         manifest_dict["description"] = study.description
 
-    publication_data: Dict[str, Any] = study.publication or {}
+    publication_data: dict[str, Any] = study.publication or {}
     publication_block = {k: v for k, v in publication_data.items() if v is not None}
     if publication_block:
         manifest_dict["publication"] = publication_block
 
-    accessions_data: Dict[str, Any] = study.accessions or {}
+    accessions_data: dict[str, Any] = study.accessions or {}
     accessions_block = {k: v for k, v in accessions_data.items() if v is not None}
     if accessions_block:
         manifest_dict["accessions"] = accessions_block
@@ -789,6 +798,7 @@ async def get_file(
         headers={"Content-Disposition": f'attachment; filename="{file_path.name}"'},
     )
 
+
 def _as_json_number(value: str) -> int | float | None:
     """Return ``value`` as the JSON number it spells, or None ("9606" -> 9606)."""
     try:
@@ -804,25 +814,31 @@ def _as_json_number(value: str) -> int | float | None:
 # start with a letter or underscore).  Validated to prevent JSON path injection
 # on SQLite where paths are interpolated into strings.
 _ONTOLOGY_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
-# Max prefix length used when deduplicating dataset-level feature matches by (dataset_id, feature_name).
+# Max prefix length used when deduplicating dataset-level feature matches
+# by (dataset_id, feature_name).
 _FEATURE_NAME_KEY_LENGTH = 50
 
 
-@app.get("/search", response_model=Dict[str, Any])
+@app.get("/search", response_model=dict[str, Any])
 async def search_studies(
-        request: Request,
-        q: Optional[str] = Query(None, description="Full-text search query applied to study name, description, and dataset-level content"),
-        limit: int = Query(50, gt=0, le=100),
-        cursor: Optional[int] = Query(None),
-        fields: Optional[str] = Query(
-            None,
-            description=(
-                "Comma-separated list of fields to search. "
-                "Supported values: study, dataset, modality, description, samples, features. "
-                "Omit or pass all values to search everywhere (default behavior)."
-            ),
+    request: Request,
+    q: str | None = Query(
+        None,
+        description=(
+            "Full-text search query applied to study name, description, and dataset-level content"
         ),
-        session: AsyncSession = Depends(get_session),
+    ),
+    limit: int = Query(50, gt=0, le=100),
+    cursor: int | None = Query(None),
+    fields: str | None = Query(
+        None,
+        description=(
+            "Comma-separated list of fields to search. "
+            "Supported values: study, dataset, modality, description, samples, features. "
+            "Omit or pass all values to search everywhere (default behavior)."
+        ),
+    ),
+    session: AsyncSession = Depends(get_session),
 ):
     """Global search across studies and dataset-level content.
 
@@ -865,16 +881,16 @@ async def search_studies(
         if fields.strip() == "_none":
             enabled_fields: set = set()
         else:
-            enabled_fields = {f.strip() for f in fields.split(",") if f.strip() in _all_search_fields}
+            enabled_fields = {
+                f.strip() for f in fields.split(",") if f.strip() in _all_search_fields
+            }
             if not enabled_fields:
                 enabled_fields = _all_search_fields
     else:
         enabled_fields = _all_search_fields
 
-    ontology_filters: Dict[str, str] = {
-        k: v
-        for k, v in request.query_params.items()
-        if k not in reserved
+    ontology_filters: dict[str, str] = {
+        k: v for k, v in request.query_params.items() if k not in reserved
     }
 
     # Validate ontology filter keys to prevent path injection.
@@ -882,7 +898,9 @@ async def search_studies(
         if not _ONTOLOGY_KEY_RE.match(key):
             raise HTTPException(
                 status_code=400,
-                detail=f"Invalid ontology filter key: {key!r}. Keys must match [A-Za-z_][A-Za-z0-9_]*.",
+                detail=(
+                    f"Invalid ontology filter key: {key!r}. Keys must match [A-Za-z_][A-Za-z0-9_]*."
+                ),
             )
 
     is_postgres = session.get_bind().dialect.name == "postgresql"
@@ -898,9 +916,7 @@ async def search_studies(
             # - otherwise, build field-specific to_tsvector conditions.
             if "study" in enabled_fields and "description" in enabled_fields:
                 study_stmt = study_stmt.where(
-                    models.Study.search_vector.op("@@")(
-                        func.plainto_tsquery("english", q)
-                    )
+                    models.Study.search_vector.op("@@")(func.plainto_tsquery("english", q))
                 )
             else:
                 tsquery = func.plainto_tsquery("english", q)
@@ -939,20 +955,27 @@ async def search_studies(
             # A query value is always a string, but the stored value may be a
             # number (ncbi_taxon_id: 9606).  Match either, as SQLite's text
             # comparison does; containment (@>) keeps the GIN index usable.
-            candidates: List[Any] = [value]
+            candidates: list[Any] = [value]
             number = _as_json_number(value)
             if number is not None:
                 candidates.append(number)
-            study_stmt = study_stmt.where(or_(*(
-                models.Study.ontology.op("@>")(func.cast({key: c}, models.Study.ontology.type))
-                for c in candidates
-            )))
+            study_stmt = study_stmt.where(
+                or_(
+                    *(
+                        models.Study.ontology.op("@>")(
+                            func.cast({key: c}, models.Study.ontology.type)
+                        )
+                        for c in candidates
+                    )
+                )
+            )
         else:
             study_stmt = study_stmt.where(
                 func.cast(
                     func.json_extract(models.Study.ontology, f"$.{key}"),
                     String,
-                ) == value
+                )
+                == value
             )
 
     # Cursor-based pagination.
@@ -974,7 +997,7 @@ async def search_studies(
     # When a query is present, search datasets and features for pattern matches
     # so the result set covers dataset-level content across all studies.
     # Field scoping is applied: only search the fields in `enabled_fields`.
-    dataset_matches: List[Dict[str, Any]] = []
+    dataset_matches: list[dict[str, Any]] = []
     extra_study_ids: set = set()
 
     if q:
@@ -1009,26 +1032,43 @@ async def search_studies(
                 matched_fields = []
                 if "dataset" in enabled_fields and ds.name and q.lower() in ds.name.lower():
                     matched_fields.append({"field": "dataset_name", "snippet": ds.name})
-                if "description" in enabled_fields and ds.description and q.lower() in ds.description.lower():
-                    matched_fields.append({"field": "dataset_description", "snippet": ds.description[:200]})
-                if "modality" in enabled_fields and ds.modality and q.lower() in ds.modality.lower():
+                if (
+                    "description" in enabled_fields
+                    and ds.description
+                    and q.lower() in ds.description.lower()
+                ):
+                    matched_fields.append(
+                        {"field": "dataset_description", "snippet": ds.description[:200]}
+                    )
+                if (
+                    "modality" in enabled_fields
+                    and ds.modality
+                    and q.lower() in ds.modality.lower()
+                ):
                     matched_fields.append({"field": "modality", "snippet": ds.modality})
                 if matched_fields:
-                    dataset_matches.append({
-                        "dataset_id": ds.id,
-                        "dataset_name": ds.name,
-                        "study_id": ds.study_id,
-                        "modality": ds.modality,
-                        "match_type": "dataset",
-                        "matched_fields": matched_fields,
-                    })
+                    dataset_matches.append(
+                        {
+                            "dataset_id": ds.id,
+                            "dataset_name": ds.name,
+                            "study_id": ds.study_id,
+                            "modality": ds.modality,
+                            "match_type": "dataset",
+                            "matched_fields": matched_fields,
+                        }
+                    )
                     if ds.study_id is not None:
                         extra_study_ids.add(ds.study_id)
 
         # Search features: name across all datasets (when features field is enabled)
         if "features" in enabled_fields:
             feat_stmt = (
-                select(models.Feature, models.Dataset.study_id, models.Dataset.name.label("dataset_name"), models.Dataset.modality)
+                select(
+                    models.Feature,
+                    models.Dataset.study_id,
+                    models.Dataset.name.label("dataset_name"),
+                    models.Dataset.modality,
+                )
                 .join(models.Dataset, models.Feature.dataset_id == models.Dataset.id)
                 .join(models.Study, models.Dataset.study_id == models.Study.id)
                 .where(
@@ -1043,9 +1083,10 @@ async def search_studies(
             feat_result = await session.execute(feat_stmt)
             feat_rows = feat_result.all()
 
-            # Deduplicate by dataset_id; aggregate up to FEATURE_MATCH_MAX matched feature names per dataset.
+            # Deduplicate by dataset_id; aggregate up to FEATURE_MATCH_MAX matched
+            # feature names per dataset.
             _FEATURE_MATCH_MAX = 5
-            seen_feat_datasets: Dict[int, Dict[str, Any]] = {}
+            seen_feat_datasets: dict[int, dict[str, Any]] = {}
             for row in feat_rows:
                 feat = row[0]
                 study_id = row[1]
@@ -1053,7 +1094,7 @@ async def search_studies(
                 modality = row[3]
                 existing_match = seen_feat_datasets.get(feat.dataset_id)
                 if existing_match is None:
-                    match_entry: Dict[str, Any] = {
+                    match_entry: dict[str, Any] = {
                         "dataset_id": feat.dataset_id,
                         "dataset_name": ds_name,
                         "study_id": study_id,
@@ -1074,7 +1115,12 @@ async def search_studies(
         # Search samples: name across all datasets (when samples field is enabled)
         if "samples" in enabled_fields:
             sample_stmt = (
-                select(models.Sample, models.Dataset.study_id, models.Dataset.name.label("dataset_name"), models.Dataset.modality)
+                select(
+                    models.Sample,
+                    models.Dataset.study_id,
+                    models.Dataset.name.label("dataset_name"),
+                    models.Dataset.modality,
+                )
                 .join(models.Dataset, models.Sample.dataset_id == models.Dataset.id)
                 .join(models.Study, models.Dataset.study_id == models.Study.id)
                 .where(
@@ -1098,14 +1144,16 @@ async def search_studies(
                 modality = row[3]
                 if sample.dataset_id not in seen_sample_datasets:
                     seen_sample_datasets.add(sample.dataset_id)
-                    dataset_matches.append({
-                        "dataset_id": sample.dataset_id,
-                        "dataset_name": ds_name,
-                        "study_id": study_id,
-                        "modality": modality,
-                        "match_type": "sample",
-                        "matched_fields": [{"field": "sample_name", "snippet": sample.name}],
-                    })
+                    dataset_matches.append(
+                        {
+                            "dataset_id": sample.dataset_id,
+                            "dataset_name": ds_name,
+                            "study_id": study_id,
+                            "modality": modality,
+                            "match_type": "sample",
+                            "matched_fields": [{"field": "sample_name", "snippet": sample.name}],
+                        }
+                    )
                     if study_id is not None:
                         extra_study_ids.add(study_id)
 
@@ -1113,7 +1161,7 @@ async def search_studies(
     all_matched_study_ids = study_ids_from_studies | extra_study_ids
 
     # Fetch any extra studies found via dataset/feature matches (not already in paginated list)
-    extra_studies: List[models.Study] = []
+    extra_studies: list[models.Study] = []
     extra_ids_to_fetch = extra_study_ids - study_ids_from_studies
     if extra_ids_to_fetch:
         extra_stmt = select(models.Study).where(
@@ -1127,32 +1175,28 @@ async def search_studies(
 
     # ── Aggregate summaries from matched studies ──────────────────────────────
     # Fetch all non-archived datasets belonging to matched studies for aggregation.
-    agg_datasets: List[models.Dataset] = []
+    agg_datasets: list[models.Dataset] = []
     if all_matched_study_ids:
-        agg_ds_stmt = (
-            select(models.Dataset)
-            .where(
-                models.Dataset.study_id.in_(all_matched_study_ids),
-                models.Dataset.is_deleted.is_(False),
-                models.Dataset.is_archived.is_(False),
-            )
+        agg_ds_stmt = select(models.Dataset).where(
+            models.Dataset.study_id.in_(all_matched_study_ids),
+            models.Dataset.is_deleted.is_(False),
+            models.Dataset.is_archived.is_(False),
         )
         agg_ds_result = await session.execute(agg_ds_stmt)
         agg_datasets = list(agg_ds_result.scalars().all())
 
     # Modality distribution — from actual datasets
-    modality_counts: Dict[str, int] = {}
+    modality_counts: dict[str, int] = {}
     for ds in agg_datasets:
         if ds.modality:
             modality_counts[ds.modality] = modality_counts.get(ds.modality, 0) + 1
 
     modality_distribution = [
-        {"modality": k, "count": v}
-        for k, v in sorted(modality_counts.items(), key=lambda x: -x[1])
+        {"modality": k, "count": v} for k, v in sorted(modality_counts.items(), key=lambda x: -x[1])
     ]
 
     # Tissue distribution — from study ontology
-    tissue_counts: Dict[str, int] = {}
+    tissue_counts: dict[str, int] = {}
     for study in all_studies:
         ont = study.ontology or {}
         tissue = ont.get("tissue")
@@ -1161,19 +1205,20 @@ async def search_studies(
             tissue_counts[t] = tissue_counts.get(t, 0) + 1
 
     tissue_distribution = [
-        {"tissue": k, "count": v}
-        for k, v in sorted(tissue_counts.items(), key=lambda x: -x[1])
+        {"tissue": k, "count": v} for k, v in sorted(tissue_counts.items(), key=lambda x: -x[1])
     ]
 
     # Measurement info — distinct measurement types across matched datasets
-    measurement_info: Dict[str, Any] = {
+    measurement_info: dict[str, Any] = {
         "total_datasets": len(agg_datasets),
         "modality_counts": modality_counts,
     }
     if agg_datasets:
         ds_ids = [ds.id for ds in agg_datasets]
         mtype_stmt = (
-            select(models.Measurement.measurement_type, func.count(models.Measurement.id).label("cnt"))
+            select(
+                models.Measurement.measurement_type, func.count(models.Measurement.id).label("cnt")
+            )
             .where(
                 models.Measurement.feature_id.in_(
                     select(models.Feature.id).where(models.Feature.dataset_id.in_(ds_ids))
@@ -1195,24 +1240,17 @@ async def search_studies(
     # Matrix info — dataset-level summary
     # datasets_with_accessions: count datasets whose parent study has accession data.
     study_ids_with_accessions = {
-        s.id
-        for s in all_studies
-        if s.accessions and len(s.accessions) > 0
+        s.id for s in all_studies if s.accessions and len(s.accessions) > 0
     }
     datasets_with_accessions_count = sum(
-        1
-        for ds in agg_datasets
-        if getattr(ds, "study_id", None) in study_ids_with_accessions
+        1 for ds in agg_datasets if getattr(ds, "study_id", None) in study_ids_with_accessions
     )
     matrix_info = {
         "total_datasets": len(agg_datasets),
         "datasets_with_accessions": datasets_with_accessions_count,
-        "accession_sources": sorted({
-            src
-            for s in all_studies
-            if s.accessions
-            for src in s.accessions.keys()
-        }),
+        "accession_sources": sorted(
+            {src for s in all_studies if s.accessions for src in s.accessions.keys()}
+        ),
         "modalities_present": sorted(modality_counts.keys()),
     }
 
@@ -1236,11 +1274,11 @@ async def search_studies(
     }
 
 
-@app.get("/search/autocomplete", response_model=Dict[str, Any])
+@app.get("/search/autocomplete", response_model=dict[str, Any])
 async def search_autocomplete(
-        q: str = Query(..., min_length=1, description="Partial term to auto-complete"),
-        limit: int = Query(10, gt=0, le=50),
-        session: AsyncSession = Depends(get_session),
+    q: str = Query(..., min_length=1, description="Partial term to auto-complete"),
+    limit: int = Query(10, gt=0, le=50),
+    session: AsyncSession = Depends(get_session),
 ):
     """Auto-complete suggestions for the Discovery Engine search bar.
 
@@ -1278,13 +1316,13 @@ async def search_autocomplete(
         .limit(limit)
     )
     feat_result = await session.execute(feat_stmt)
-    feature_names: List[str] = [row[0] for row in feat_result.all()]
+    feature_names: list[str] = [row[0] for row in feat_result.all()]
 
     # ------------------------------------------------------------------
     # 2. Ontology term suggestions (disease + organism_name)
     # ------------------------------------------------------------------
     is_postgres = session.get_bind().dialect.name == "postgresql"
-    ontology_terms: List[Dict[str, str]] = []
+    ontology_terms: list[dict[str, str]] = []
 
     for ont_key in ("disease", "organism_name"):
         if is_postgres:
@@ -1314,10 +1352,10 @@ async def search_autocomplete(
     return {"features": feature_names, "ontology_terms": ontology_terms}
 
 
-@app.post("/search", response_model=Dict[str, Any])
+@app.post("/search", response_model=dict[str, Any])
 async def search(
-        query: Dict[str, Any],
-        session: AsyncSession = Depends(get_session),
+    query: dict[str, Any],
+    session: AsyncSession = Depends(get_session),
 ):
     """Generic search endpoint. Accepts a JSON body with keys such as 'term' and 'modality'.
 
@@ -1326,8 +1364,8 @@ async def search(
     implementation you would want to implement a more robust search using
     full-text indices or a search engine.
     """
-    term: Optional[str] = query.get("term")
-    modality: Optional[str] = query.get("modality")
+    term: str | None = query.get("term")
+    modality: str | None = query.get("modality")
     if not term:
         return {"samples": [], "features": []}
     term_like = f"%{term.lower()}%"
@@ -1340,7 +1378,9 @@ async def search(
     # Search features
     stmt_features = select(models.Feature).where(models.Feature.name.ilike(term_like))
     if modality:
-        stmt_features = stmt_features.join(models.Dataset).where(models.Dataset.modality == modality)
+        stmt_features = stmt_features.join(models.Dataset).where(
+            models.Dataset.modality == modality
+        )
     res_features = await session.execute(stmt_features.limit(20))
     features = res_features.scalars().all()
     return {
@@ -1350,16 +1390,17 @@ async def search(
 
 
 @app.get("/health", tags=["health"])
-async def health() -> Dict[str, Any]:
+async def health() -> dict[str, Any]:
     """Simple health check."""
-    return {"status": "ok", "timestamp": datetime.now(timezone.utc).replace(tzinfo=None).isoformat()}
+    return {"status": "ok", "timestamp": datetime.now(UTC).replace(tzinfo=None).isoformat()}
 
 
 # ---------------------------------------------------------------------------
 # Soft-delete endpoints
 # ---------------------------------------------------------------------------
 
-@app.delete("/studies/{study_id}", response_model=Dict[str, Any])
+
+@app.delete("/studies/{study_id}", response_model=dict[str, Any])
 async def delete_study(
     study_id: int,
     user: str = Depends(require_admin_key),
@@ -1376,16 +1417,20 @@ async def delete_study(
         raise HTTPException(status_code=404, detail="Study not found")
     old_state = audit.snapshot(study)
     study.is_deleted = True
-    study.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    study.updated_at = datetime.now(UTC).replace(tzinfo=None)
     await audit.record(
-        session, table_name="studies", record_id=study.id,
-        operation="DELETE", user_id=user, old_data=old_state,
+        session,
+        table_name="studies",
+        record_id=study.id,
+        operation="DELETE",
+        user_id=user,
+        old_data=old_state,
     )
     await session.commit()
     return {"deleted": True, "id": study_id}
 
 
-@app.delete("/datasets/{dataset_id}", response_model=Dict[str, Any])
+@app.delete("/datasets/{dataset_id}", response_model=dict[str, Any])
 async def delete_dataset(
     dataset_id: int,
     user: str = Depends(require_admin_key),
@@ -1402,16 +1447,20 @@ async def delete_dataset(
         raise HTTPException(status_code=404, detail="Dataset not found")
     old_state = audit.snapshot(dataset)
     dataset.is_deleted = True
-    dataset.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    dataset.updated_at = datetime.now(UTC).replace(tzinfo=None)
     await audit.record(
-        session, table_name="datasets", record_id=dataset.id,
-        operation="DELETE", user_id=user, old_data=old_state,
+        session,
+        table_name="datasets",
+        record_id=dataset.id,
+        operation="DELETE",
+        user_id=user,
+        old_data=old_state,
     )
     await session.commit()
     return {"deleted": True, "id": dataset_id}
 
 
-@app.delete("/measurements/{measurement_id}", response_model=Dict[str, Any])
+@app.delete("/measurements/{measurement_id}", response_model=dict[str, Any])
 async def delete_measurement(
     measurement_id: int,
     user: str = Depends(require_admin_key),
@@ -1429,8 +1478,12 @@ async def delete_measurement(
     old_state = audit.snapshot(measurement)
     measurement.is_deleted = True
     await audit.record(
-        session, table_name="measurements", record_id=measurement.id,
-        operation="DELETE", user_id=user, old_data=old_state,
+        session,
+        table_name="measurements",
+        record_id=measurement.id,
+        operation="DELETE",
+        user_id=user,
+        old_data=old_state,
     )
     await session.commit()
     return {"deleted": True, "id": measurement_id}
@@ -1440,10 +1493,11 @@ async def delete_measurement(
 # Global Gene/Feature Search – trajectory endpoint
 # ---------------------------------------------------------------------------
 
+
 @app.get("/features/trajectory", response_model=schemas.FeatureTrajectoryResponse)
 async def get_feature_trajectory(
     feature_name: str = Query(..., description="Feature name to search for (e.g. TP53)."),
-    measurement_type: Optional[str] = Query(
+    measurement_type: str | None = Query(
         None,
         description="Restrict to a specific measurement type (e.g. rna_tpm, rna_count).",
     ),
@@ -1510,7 +1564,7 @@ async def get_feature_trajectory(
     all_timepoints = tp_result.scalars().all()
 
     # Group and sort timepoints per dataset chronologically.
-    timepoints_by_dataset: Dict[int, List[Any]] = {}
+    timepoints_by_dataset: dict[int, list[Any]] = {}
     for tp in all_timepoints:
         timepoints_by_dataset.setdefault(tp.dataset_id, []).append(tp)
     for ds_id in timepoints_by_dataset:
@@ -1525,15 +1579,12 @@ async def get_feature_trajectory(
     # ------------------------------------------------------------------
     # Step 3 – fetch samples for the matched datasets.
     # ------------------------------------------------------------------
-    samples_stmt = (
-        select(models.Sample)
-        .where(models.Sample.dataset_id.in_(dataset_ids))
-    )
+    samples_stmt = select(models.Sample).where(models.Sample.dataset_id.in_(dataset_ids))
     samples_result = await session.execute(samples_stmt)
     all_samples = samples_result.scalars().all()
 
     # Index: (dataset_id, timepoint_id) -> [Sample, ...]
-    samples_by_dataset_tp: Dict[tuple, List[Any]] = {}
+    samples_by_dataset_tp: dict[tuple, list[Any]] = {}
     for s in all_samples:
         key = (s.dataset_id, s.timepoint_id)
         samples_by_dataset_tp.setdefault(key, []).append(s)
@@ -1556,14 +1607,12 @@ async def get_feature_trajectory(
     # Silently picking the last would yield nondeterministic results, so we
     # detect that situation early and ask the caller to disambiguate.
     if not measurement_type:
-        measurements_by_key: Dict[Tuple[int, int], List[models.Measurement]] = {}
+        measurements_by_key: dict[tuple[int, int], list[models.Measurement]] = {}
         for m in all_measurements:
             key = (m.feature_id, m.sample_id)
             measurements_by_key.setdefault(key, []).append(m)
 
-        duplicate_keys = [
-            key for key, ms in measurements_by_key.items() if len(ms) > 1
-        ]
+        duplicate_keys = [key for key, ms in measurements_by_key.items() if len(ms) > 1]
         if duplicate_keys:
             raise HTTPException(
                 status_code=400,
@@ -1575,19 +1624,17 @@ async def get_feature_trajectory(
                 ),
             )
 
-        measurement_lookup: Dict[Tuple[int, int], float] = {
+        measurement_lookup: dict[tuple[int, int], float] = {
             key: ms[0].value for key, ms in measurements_by_key.items()
         }
     else:
-        measurement_lookup = {
-            (m.feature_id, m.sample_id): m.value for m in all_measurements
-        }
+        measurement_lookup = {(m.feature_id, m.sample_id): m.value for m in all_measurements}
 
     # ------------------------------------------------------------------
     # Step 5 – assemble the response, grouped by study.
     # ------------------------------------------------------------------
     # Build: study_id -> (Study, {dataset_id -> (Dataset, [Feature, ...])})
-    study_index: Dict[int, tuple] = {}
+    study_index: dict[int, tuple] = {}
     for row in rows:
         feature, dataset, study = row[0], row[1], row[2]
         if study.id not in study_index:
@@ -1597,31 +1644,26 @@ async def get_feature_trajectory(
             ds_map[dataset.id] = (dataset, [])
         ds_map[dataset.id][1].append(feature)
 
-    results: List[schemas.StudyTrajectory] = []
+    results: list[schemas.StudyTrajectory] = []
     for study_id, (study, ds_map) in sorted(study_index.items()):
-        study_datasets: List[schemas.DatasetTrajectory] = []
+        study_datasets: list[schemas.DatasetTrajectory] = []
 
         for dataset_id, (dataset, features) in sorted(ds_map.items()):
             timepoints = timepoints_by_dataset.get(dataset_id, [])
-            control_tp_id: Optional[int] = timepoints[0].id if timepoints else None
+            control_tp_id: int | None = timepoints[0].id if timepoints else None
 
             for feature in features:
-                control_mean: Optional[float] = None
-                trajectory: List[schemas.TimepointTrajectory] = []
+                control_mean: float | None = None
+                trajectory: list[schemas.TimepointTrajectory] = []
 
                 for tp in timepoints:
-                    samples_for_tp = samples_by_dataset_tp.get(
-                        (dataset_id, tp.id), []
-                    )
+                    samples_for_tp = samples_by_dataset_tp.get((dataset_id, tp.id), [])
                     sample_ids = [s.id for s in samples_for_tp]
-                    sample_values: List[Optional[float]] = [
-                        measurement_lookup.get((feature.id, s.id))
-                        for s in samples_for_tp
+                    sample_values: list[float | None] = [
+                        measurement_lookup.get((feature.id, s.id)) for s in samples_for_tp
                     ]
                     valid = [v for v in sample_values if v is not None]
-                    mean_val: Optional[float] = (
-                        sum(valid) / len(valid) if valid else None
-                    )
+                    mean_val: float | None = sum(valid) / len(valid) if valid else None
                     is_ctrl = tp.id == control_tp_id
                     if is_ctrl:
                         control_mean = mean_val
@@ -1683,22 +1725,18 @@ async def get_feature_trajectory(
 # Ontology keys that are expected to be filled in for a "complete" study.
 # The completeness score is the fraction of these keys that are present and
 # non-null in the study's ``ontology`` JSONB column.
-_ONTOLOGY_EXPECTED_KEYS: frozenset = frozenset(
-    {"ncbi_taxon_id", "disease", "tissue", "cell_type"}
-)
+_ONTOLOGY_EXPECTED_KEYS: frozenset = frozenset({"ncbi_taxon_id", "disease", "tissue", "cell_type"})
 
 
-def _ontology_completeness(ontology: Optional[dict]) -> float:
+def _ontology_completeness(ontology: dict | None) -> float:
     """Return a completeness score in [0.0, 1.0] for the given ontology dict."""
     if not ontology:
         return 0.0
-    present = sum(
-        1 for k in _ONTOLOGY_EXPECTED_KEYS if k in ontology and ontology[k] is not None
-    )
+    present = sum(1 for k in _ONTOLOGY_EXPECTED_KEYS if k in ontology and ontology[k] is not None)
     return round(present / len(_ONTOLOGY_EXPECTED_KEYS), 2)
 
 
-@app.get("/admin/curation", response_model=Dict[str, Any])
+@app.get("/admin/curation", response_model=dict[str, Any])
 async def get_curation_dashboard(
     _: None = Depends(require_admin_key),
     session: AsyncSession = Depends(get_session),
@@ -1722,9 +1760,7 @@ async def get_curation_dashboard(
 
     rows = []
     for study in studies:
-        active_datasets = [
-            d for d in study.datasets if not d.is_deleted and not d.is_archived
-        ]
+        active_datasets = [d for d in study.datasets if not d.is_deleted and not d.is_archived]
         rows.append(
             schemas.StudyCurationRow(
                 id=study.id,
@@ -1733,10 +1769,7 @@ async def get_curation_dashboard(
                 ontology=study.ontology,
                 accessions=study.accessions,
                 created_at=study.created_at,
-                datasets=[
-                    schemas.DatasetCurationInfo.model_validate(d)
-                    for d in active_datasets
-                ],
+                datasets=[schemas.DatasetCurationInfo.model_validate(d) for d in active_datasets],
                 ontology_completeness=_ontology_completeness(study.ontology),
             ).model_dump()
         )
@@ -1744,7 +1777,7 @@ async def get_curation_dashboard(
     return {"data": rows}
 
 
-@app.patch("/admin/studies/{study_id}/ontology", response_model=Dict[str, Any])
+@app.patch("/admin/studies/{study_id}/ontology", response_model=dict[str, Any])
 async def update_study_ontology(
     study_id: int,
     body: schemas.OntologyUpdateRequest,
@@ -1769,11 +1802,15 @@ async def update_study_ontology(
 
     old_state = audit.snapshot(study)
     study.ontology = body.ontology
-    study.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    study.updated_at = datetime.now(UTC).replace(tzinfo=None)
     await audit.record(
-        session, table_name="studies", record_id=study.id,
-        operation="UPDATE", user_id=user,
-        old_data=old_state, new_data=audit.snapshot(study),
+        session,
+        table_name="studies",
+        record_id=study.id,
+        operation="UPDATE",
+        user_id=user,
+        old_data=old_state,
+        new_data=audit.snapshot(study),
     )
     await session.commit()
     await session.refresh(study)
@@ -1789,17 +1826,18 @@ async def update_study_ontology(
 # Audit log endpoint
 # ---------------------------------------------------------------------------
 
-@app.get("/audit-logs", response_model=Dict[str, Any])
+
+@app.get("/audit-logs", response_model=dict[str, Any])
 async def list_audit_logs(
-    table_name: Optional[str] = Query(None, description="Filter by table name"),
-    record_id: Optional[int] = Query(None, description="Filter by record ID"),
+    table_name: str | None = Query(None, description="Filter by table name"),
+    record_id: int | None = Query(None, description="Filter by record ID"),
     limit: int = Query(50, gt=0, le=200),
-    cursor: Optional[int] = Query(None),
+    cursor: int | None = Query(None),
     _: str = Depends(require_admin_key),
     session: AsyncSession = Depends(get_session),
 ):
     """Return a paginated list of audit log entries (admin only)."""
-    filters: List[Any] = []
+    filters: list[Any] = []
     if table_name is not None:
         filters.append(models.AuditLog.table_name == table_name)
     if record_id is not None:

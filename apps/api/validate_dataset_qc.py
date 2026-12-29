@@ -12,10 +12,11 @@ Typical usage::
     from validate_dataset_qc import run_qc_pipeline
     qc_metrics = await run_qc_pipeline(session, dataset_id, matrix_df)
 """
+
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import pandas as pd
@@ -82,11 +83,7 @@ def compute_qc_metrics(matrix_df: pd.DataFrame) -> dict[str, Any]:
     n_features, n_samples = matrix_df.shape
     n_total_cells = n_features * n_samples
     n_missing = int(matrix_df.isna().sum().sum())
-    sparsity_pct = (
-        round(n_missing / n_total_cells * 100, 4)
-        if n_total_cells > 0
-        else 0.0
-    )
+    sparsity_pct = round(n_missing / n_total_cells * 100, 4) if n_total_cells > 0 else 0.0
 
     # Per-feature statistics across all samples (timepoints).
     feature_means = matrix_df.mean(axis=1)
@@ -128,9 +125,7 @@ def compute_qc_metrics(matrix_df: pd.DataFrame) -> dict[str, Any]:
 
     # Summary-level aggregates across all features.
     global_mean_of_means = (
-        float(feature_means.mean())
-        if n_features > 0 and feature_means.notna().any()
-        else None
+        float(feature_means.mean()) if n_features > 0 and feature_means.notna().any() else None
     )
     global_mean_of_variances = (
         float(feature_variances.mean())
@@ -150,7 +145,7 @@ def compute_qc_metrics(matrix_df: pd.DataFrame) -> dict[str, Any]:
             "per_feature": per_feature,
         },
         "severe_outliers": severe_outliers[:_MAX_OUTLIERS],
-        "computed_at": datetime.now(tz=timezone.utc).isoformat(),
+        "computed_at": datetime.now(tz=UTC).isoformat(),
     }
 
 
@@ -194,17 +189,11 @@ async def run_qc_pipeline(
 
     qc_metrics = compute_qc_metrics(matrix_df)
     sparsity = qc_metrics["sparsity_pct"]
-    new_status = (
-        STATUS_REQUIRES_CURATOR_REVIEW
-        if sparsity > SPARSITY_THRESHOLD_PCT
-        else STATUS_OK
-    )
+    new_status = STATUS_REQUIRES_CURATOR_REVIEW if sparsity > SPARSITY_THRESHOLD_PCT else STATUS_OK
 
     dataset = await session.get(models.Dataset, dataset_id)
     if dataset is None:
-        raise RuntimeError(
-            f"Dataset id={dataset_id} not found; cannot store QA metrics."
-        )
+        raise RuntimeError(f"Dataset id={dataset_id} not found; cannot store QA metrics.")
 
     dataset.dataset_qc_metrics = qc_metrics
     dataset.status = new_status

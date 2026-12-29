@@ -23,8 +23,8 @@ Exit codes:
   1 - validation / user-abort error
   2 - database error (transaction rolled back)
 """
-from __future__ import annotations
 
+from __future__ import annotations
 
 import asyncio
 import logging
@@ -43,7 +43,6 @@ if str(_API_DIR) not in sys.path:
 import models  # noqa: E402 (needs the sys.path entry above)
 from config import get_settings  # noqa: E402 (needs the sys.path entry above)
 from database import create_engine_for  # noqa: E402 (needs the sys.path entry above)
-
 
 # ---------------------------------------------------------------------------
 # Logging setup
@@ -81,9 +80,7 @@ async def delete_study(study_id: int) -> None:
     storage_dir = _get_storage_dir()
     db_url = _get_database_url()
     engine = create_engine_for(db_url, echo=False)
-    session_factory = async_sessionmaker(
-        bind=engine, expire_on_commit=False, class_=AsyncSession
-    )
+    session_factory = async_sessionmaker(bind=engine, expire_on_commit=False, class_=AsyncSession)
 
     file_paths: list[Path] = []
     staging_dirs: set[Path] = set()
@@ -116,14 +113,10 @@ async def delete_study(study_id: int) -> None:
                 "(datasets, samples, features, measurements, files)."
             )
             print()
-            confirmation = input(
-                f"To confirm, type the exact study_id ({study_id}): "
-            ).strip()
+            confirmation = input(f"To confirm, type the exact study_id ({study_id}): ").strip()
 
             if confirmation != str(study_id):
-                logger.info(
-                    "Confirmation mismatch — aborting. No data was modified."
-                )
+                logger.info("Confirmation mismatch — aborting. No data was modified.")
                 sys.exit(1)
 
             # ------------------------------------------------------------------ #
@@ -156,9 +149,7 @@ async def delete_study(study_id: int) -> None:
                 )
             except Exception as exc:
                 await session.rollback()
-                logger.critical(
-                    "Database error during deletion — transaction rolled back: %s", exc
-                )
+                logger.critical("Database error during deletion — transaction rolled back: %s", exc)
                 sys.exit(2)
     finally:
         await engine.dispose()
@@ -196,13 +187,9 @@ async def delete_study(study_id: int) -> None:
                 staging_dir.rmdir()
                 logger.info("Removed empty staging directory: %s", staging_dir)
             except OSError as exc:
-                logger.warning(
-                    "Could not remove staging directory %s: %s", staging_dir, exc
-                )
+                logger.warning("Could not remove staging directory %s: %s", staging_dir, exc)
 
-    logger.info(
-        "Phase 2 complete — %d physical file(s) deleted.", deleted_count
-    )
+    logger.info("Phase 2 complete — %d physical file(s) deleted.", deleted_count)
     logger.info(
         "Study id=%d ('%s') fully removed from database and filesystem.",
         study_id,

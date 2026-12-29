@@ -8,6 +8,7 @@ schema.sql is for reading and review only; databases are built with
 ``python db_migrate.py upgrade head``.  The output comes from Alembic's offline
 mode, so no database is needed.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -20,7 +21,6 @@ if str(API_DIR) not in sys.path:
     sys.path.insert(0, str(API_DIR))
 
 from alembic import command  # noqa: E402
-
 from db_migrate import alembic_config  # noqa: E402
 
 SCHEMA_SQL = API_DIR.parent.parent / "packages" / "db" / "schema.sql"

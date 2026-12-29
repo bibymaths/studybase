@@ -2,6 +2,7 @@
 
 import schemas
 
+
 class TestStudySchema:
     def test_basic_creation(self):
         s = schemas.Study(id=1, name="Test Study")

@@ -1,4 +1,5 @@
 """The API's project file declares what the code needs, and nothing it doesn't (#32)."""
+
 from __future__ import annotations
 
 import re

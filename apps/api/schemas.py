@@ -5,10 +5,11 @@ These schemas decouple the external API surface from the internal
 database representations, allowing us to evolve the persistence layer
 without breaking clients.
 """
+
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from pydantic import BaseModel
 
@@ -18,26 +19,26 @@ class AuditLog(BaseModel):
     table_name: str
     record_id: int
     operation: str
-    old_data: Optional[Dict[str, Any]] = None
-    new_data: Optional[Dict[str, Any]] = None
+    old_data: dict[str, Any] | None = None
+    new_data: dict[str, Any] | None = None
     changed_at: datetime
-    user_id: Optional[str] = None
+    user_id: str | None = None
 
     model_config = {"from_attributes": True}
 
 
 class StudyBase(BaseModel):
     name: str
-    description: Optional[str] = None
+    description: str | None = None
 
 
 class Study(StudyBase):
     id: int
-    created_at: Optional[datetime] = None
-    updated_at: Optional[datetime] = None
-    publication: Optional[dict] = None
-    ontology: Optional[dict] = None
-    accessions: Optional[dict] = None
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+    publication: dict | None = None
+    ontology: dict | None = None
+    accessions: dict | None = None
     is_deleted: bool = False
     model_config = {"from_attributes": True}
 
@@ -51,32 +52,32 @@ class StudySummary(BaseModel):
 
     id: int
     name: str
-    description: Optional[str] = None
-    ontology: Optional[Dict[str, Any]] = None
-    accessions: Optional[Dict[str, Any]] = None
-    created_at: Optional[datetime] = None
+    description: str | None = None
+    ontology: dict[str, Any] | None = None
+    accessions: dict[str, Any] | None = None
+    created_at: datetime | None = None
 
     model_config = {"from_attributes": True}
 
 
 class DatasetBase(BaseModel):
     name: str
-    description: Optional[str] = None
+    description: str | None = None
     modality: str
 
 
 class Dataset(DatasetBase):
     id: int
-    study_id: Optional[int] = None
-    time_unit: Optional[str] = None
-    created_at: Optional[datetime] = None
-    updated_at: Optional[datetime] = None
+    study_id: int | None = None
+    time_unit: str | None = None
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
     is_deleted: bool = False
-    status: Optional[str] = None
+    status: str | None = None
     version: int = 1
     version_tag: str = "v1"
     is_archived: bool = False
-    previous_version_id: Optional[int] = None
+    previous_version_id: int | None = None
 
     model_config = {"from_attributes": True}
 
@@ -88,7 +89,7 @@ class DatasetDetail(Dataset):
     rather than for list/summary endpoints, to avoid inflating response sizes.
     """
 
-    dataset_qc_metrics: Optional[Dict[str, Any]] = None
+    dataset_qc_metrics: dict[str, Any] | None = None
 
     model_config = {"from_attributes": True}
 
@@ -96,40 +97,40 @@ class DatasetDetail(Dataset):
 class Timepoint(BaseModel):
     id: int
     label: str
-    time_value: Optional[datetime] = None
-    description: Optional[str] = None
+    time_value: datetime | None = None
+    description: str | None = None
 
     model_config = {"from_attributes": True}
 
 
 class SampleBase(BaseModel):
     name: str
-    description: Optional[str] = None
-    sample_type: Optional[str] = None
-    timepoint_id: Optional[int] = None
+    description: str | None = None
+    sample_type: str | None = None
+    timepoint_id: int | None = None
 
 
 class Sample(SampleBase):
     id: int
     dataset_id: int
-    created_at: Optional[datetime] = None
-    updated_at: Optional[datetime] = None
-    meta: Optional[dict] = None
-    timepoint: Optional[Timepoint] = None
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+    meta: dict | None = None
+    timepoint: Timepoint | None = None
 
     model_config = {"from_attributes": True}
 
 
 class FeatureBase(BaseModel):
     name: str
-    description: Optional[str] = None
+    description: str | None = None
     feature_type: str
 
 
 class Feature(FeatureBase):
     id: int
     dataset_id: int
-    meta: Optional[dict] = None
+    meta: dict | None = None
 
     model_config = {"from_attributes": True}
 
@@ -138,11 +139,11 @@ class Measurement(BaseModel):
     id: int
     sample_id: int
     feature_id: int
-    timepoint_id: Optional[int] = None
+    timepoint_id: int | None = None
     value: float
-    unit: Optional[str] = None
-    measurement_type: Optional[str] = None
-    created_at: Optional[datetime] = None
+    unit: str | None = None
+    measurement_type: str | None = None
+    created_at: datetime | None = None
     is_deleted: bool = False
 
     model_config = {"from_attributes": True}
@@ -151,7 +152,7 @@ class Measurement(BaseModel):
 class MatrixSample(BaseModel):
     id: int
     name: str
-    timepoint_id: Optional[int] = None
+    timepoint_id: int | None = None
 
     model_config = {"from_attributes": True}
 
@@ -175,17 +176,17 @@ class MatrixPagination(BaseModel):
     limit: int
     offset: int
     total_features: int
-    next_offset: Optional[int] = None
+    next_offset: int | None = None
 
 
 class MatrixResponse(BaseModel):
     dataset_id: int
-    timepoints: List[MatrixTimepoint]
-    features: List[MatrixFeature]
-    samples: List[MatrixSample]
+    timepoints: list[MatrixTimepoint]
+    features: list[MatrixFeature]
+    samples: list[MatrixSample]
     # Flat 1D array in feature-major (row-major) order: features[i] × samples[j].
     # Length == len(features) * len(samples). None where no measurement exists.
-    measurements: List[Optional[float]]
+    measurements: list[float | None]
     pagination: MatrixPagination
 
 
@@ -207,12 +208,12 @@ class TimepointTrajectory(BaseModel):
 
     timepoint_id: int
     timepoint_label: str
-    time_value: Optional[datetime] = None
+    time_value: datetime | None = None
     is_control: bool
-    mean_value: Optional[float] = None
-    normalized_value: Optional[float] = None
-    sample_values: List[Optional[float]]
-    sample_ids: List[int]
+    mean_value: float | None = None
+    normalized_value: float | None = None
+    sample_values: list[float | None]
+    sample_ids: list[int]
 
     model_config = {"from_attributes": True}
 
@@ -223,11 +224,11 @@ class DatasetTrajectory(BaseModel):
     dataset_id: int
     dataset_name: str
     modality: str
-    time_unit: Optional[str] = None
+    time_unit: str | None = None
     feature_id: int
     feature_name: str
     feature_type: str
-    trajectory: List[TimepointTrajectory]
+    trajectory: list[TimepointTrajectory]
 
     model_config = {"from_attributes": True}
 
@@ -237,7 +238,7 @@ class StudyTrajectory(BaseModel):
 
     study_id: int
     study_name: str
-    datasets: List[DatasetTrajectory]
+    datasets: list[DatasetTrajectory]
 
     model_config = {"from_attributes": True}
 
@@ -251,7 +252,7 @@ class FeatureTrajectoryResponse(BaseModel):
 
     feature_name: str
     total_datasets: int
-    results: List[StudyTrajectory]
+    results: list[StudyTrajectory]
 
 
 # ---------------------------------------------------------------------------
@@ -269,11 +270,11 @@ class DatasetCurationInfo(BaseModel):
     id: int
     name: str
     modality: str
-    status: Optional[str] = None
+    status: str | None = None
     version: int = 1
     version_tag: str = "v1"
     is_archived: bool = False
-    dataset_qc_metrics: Optional[Dict[str, Any]] = None
+    dataset_qc_metrics: dict[str, Any] | None = None
 
     model_config = {"from_attributes": True}
 
@@ -287,23 +288,23 @@ class StudyCurationRow(BaseModel):
 
     id: int
     name: str
-    description: Optional[str] = None
-    ontology: Optional[Dict[str, Any]] = None
-    accessions: Optional[Dict[str, Any]] = None
-    created_at: Optional[datetime] = None
-    datasets: List[DatasetCurationInfo] = []
+    description: str | None = None
+    ontology: dict[str, Any] | None = None
+    accessions: dict[str, Any] | None = None
+    created_at: datetime | None = None
+    datasets: list[DatasetCurationInfo] = []
     ontology_completeness: float = 0.0
 
 
 class OntologyUpdateRequest(BaseModel):
     """Request body for patching a study's ontology JSONB column."""
 
-    ontology: Dict[str, Any]
+    ontology: dict[str, Any]
 
 
 class OntologyUpdateResponse(BaseModel):
     """Response returned after a successful ontology patch."""
 
     id: int
-    ontology: Optional[Dict[str, Any]] = None
+    ontology: dict[str, Any] | None = None
     ontology_completeness: float = 0.0

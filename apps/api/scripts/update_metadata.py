@@ -23,8 +23,8 @@ Exit codes:
   1 - validation / I/O error
   2 - database error (transaction rolled back)
 """
-from __future__ import annotations
 
+from __future__ import annotations
 
 import argparse
 import asyncio
@@ -43,9 +43,9 @@ if str(_API_DIR) not in sys.path:
     sys.path.insert(0, str(_API_DIR))
 
 import models  # noqa: E402 (needs the sys.path entry above)
-from manifest_schema import StudyManifest  # noqa: E402 (needs the sys.path entry above)
 from config import get_settings  # noqa: E402 (needs the sys.path entry above)
 from database import create_engine_for  # noqa: E402 (needs the sys.path entry above)
+from manifest_schema import StudyManifest  # noqa: E402 (needs the sys.path entry above)
 
 # ---------------------------------------------------------------------------
 # Logging setup
@@ -104,9 +104,7 @@ async def update_metadata(study_id: int, manifest_path: Path) -> None:
     # ------------------------------------------------------------------ #
     db_url = _get_database_url()
     engine = create_engine_for(db_url, echo=False)
-    session_factory = async_sessionmaker(
-        bind=engine, expire_on_commit=False, class_=AsyncSession
-    )
+    session_factory = async_sessionmaker(bind=engine, expire_on_commit=False, class_=AsyncSession)
 
     try:
         async with session_factory() as session:

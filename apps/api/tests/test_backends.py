@@ -4,6 +4,7 @@ SQLite is the default backend; PostgreSQL stays supported (#34).
 These tests run on whatever backend the suite runs on (SQLite locally,
 SQLite and PostgreSQL in CI), except where marked SQLite-only.
 """
+
 from __future__ import annotations
 
 from datetime import UTC, datetime
@@ -103,7 +104,7 @@ async def test_search_index_follows_edits_and_deletes(client, db_session):
     assert await _search_names(client, "newname qzu") == []
 
 
-@pytest.mark.parametrize("q", ['"', "a\"b", "NEAR(", "*", "name:x", "-", "AND OR NOT", "()"])
+@pytest.mark.parametrize("q", ['"', 'a"b', "NEAR(", "*", "name:x", "-", "AND OR NOT", "()"])
 async def test_search_query_syntax_is_not_interpreted(client, q):
     resp = await client.get("/search", params={"q": q})
     assert resp.status_code == 200
@@ -128,22 +129,36 @@ JSON_VALUE = {
 async def test_json_columns_round_trip(db_session):
     study = models.Study(
         name="Json Roundtrip",
-        publication=JSON_VALUE, ontology=JSON_VALUE, accessions=JSON_VALUE,
-        created_at=_now(), updated_at=_now(),
+        publication=JSON_VALUE,
+        ontology=JSON_VALUE,
+        accessions=JSON_VALUE,
+        created_at=_now(),
+        updated_at=_now(),
     )
     db_session.add(study)
     await db_session.flush()
     ds = models.Dataset(
-        study_id=study.id, name="J", modality="rna_seq", dataset_qc_metrics=JSON_VALUE,
-        created_at=_now(), updated_at=_now(),
+        study_id=study.id,
+        name="J",
+        modality="rna_seq",
+        dataset_qc_metrics=JSON_VALUE,
+        created_at=_now(),
+        updated_at=_now(),
     )
     db_session.add(ds)
     await db_session.flush()
-    sample = models.Sample(dataset_id=ds.id, name="J", meta=JSON_VALUE,
-                           created_at=_now(), updated_at=_now())
+    sample = models.Sample(
+        dataset_id=ds.id, name="J", meta=JSON_VALUE, created_at=_now(), updated_at=_now()
+    )
     feature = models.Feature(dataset_id=ds.id, name="J", feature_type="gene", meta=JSON_VALUE)
-    log = models.AuditLog(table_name="t", record_id=1, operation="UPDATE",
-                          old_data=JSON_VALUE, new_data=None, changed_at=_now())
+    log = models.AuditLog(
+        table_name="t",
+        record_id=1,
+        operation="UPDATE",
+        old_data=JSON_VALUE,
+        new_data=None,
+        changed_at=_now(),
+    )
     db_session.add_all([sample, feature, log])
     await db_session.commit()
     ids = (study.id, ds.id, sample.id, feature.id, log.id)
@@ -172,9 +187,12 @@ async def test_json_null_column_stays_null(db_session):
 
 
 async def test_ontology_filter_matches_numbers_and_strings(client, db_session):
-    s = models.Study(name="Ontology Types Qzt",
-                     ontology={"ncbi_taxon_id": 10091, "tissue": "liverqzt"},
-                     created_at=_now(), updated_at=_now())
+    s = models.Study(
+        name="Ontology Types Qzt",
+        ontology={"ncbi_taxon_id": 10091, "tissue": "liverqzt"},
+        created_at=_now(),
+        updated_at=_now(),
+    )
     db_session.add(s)
     await db_session.commit()
     for params in ({"ncbi_taxon_id": "10091"}, {"tissue": "liverqzt"}):
@@ -200,7 +218,11 @@ def test_script_starts(script):
     env = {k: v for k, v in os.environ.items() if k not in {"DATABASE_URL", "PYTHONPATH"}}
     proc = subprocess.run(
         [sys.executable, str(api_dir / "scripts" / script), "--help"],
-        cwd=api_dir.parent.parent, env=env, capture_output=True, text=True, timeout=60,
+        cwd=api_dir.parent.parent,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
     )
     # ingest_study and delete_study parse argv by hand and reject "--help" with a
     # usage error; what matters is that they import and run without a traceback.

@@ -11,6 +11,7 @@ One known difference: PostgreSQL's English configuration drops stop words
 ("the", "of", ...) from the query; FTS5 does not, so on SQLite a stop word in
 the query has to appear in the text.
 """
+
 from __future__ import annotations
 
 import re
@@ -81,9 +82,7 @@ def register(studies_table) -> None:
     for statement in SQLITE_DDL:
         event.listen(studies_table, "after_create", DDL(statement).execute_if(dialect="sqlite"))
     for statement in POSTGRES_DDL:
-        event.listen(
-            studies_table, "after_create", DDL(statement).execute_if(dialect="postgresql")
-        )
+        event.listen(studies_table, "after_create", DDL(statement).execute_if(dialect="postgresql"))
 
 
 _WORD_RE = re.compile(r"\w+", re.UNICODE)

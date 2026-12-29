@@ -8,9 +8,10 @@ Each protected endpoint must:
   * succeed with the right token, and (for writes) leave an audit row that
     records who made the change.
 """
+
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 import pytest_asyncio
@@ -23,7 +24,7 @@ from tests.conftest import ADMIN_TEST_KEY
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc).replace(tzinfo=None)
+    return datetime.now(UTC).replace(tzinfo=None)
 
 
 @pytest_asyncio.fixture
@@ -33,20 +34,30 @@ async def records(db_session: AsyncSession) -> dict[str, int]:
     db_session.add(study)
     await db_session.flush()
     dataset = models.Dataset(
-        study_id=study.id, name="ACL Dataset", modality="rna_seq",
-        created_at=_now(), updated_at=_now(),
+        study_id=study.id,
+        name="ACL Dataset",
+        modality="rna_seq",
+        created_at=_now(),
+        updated_at=_now(),
     )
     db_session.add(dataset)
     await db_session.flush()
     sample = models.Sample(
-        dataset_id=dataset.id, name="S1", sample_type="t", meta={},
-        created_at=_now(), updated_at=_now(),
+        dataset_id=dataset.id,
+        name="S1",
+        sample_type="t",
+        meta={},
+        created_at=_now(),
+        updated_at=_now(),
     )
     feature = models.Feature(dataset_id=dataset.id, name="G1", feature_type="gene", meta={})
     db_session.add_all([sample, feature])
     await db_session.flush()
     meas = models.Measurement(
-        sample_id=sample.id, feature_id=feature.id, value=1.5, created_at=_now(),
+        sample_id=sample.id,
+        feature_id=feature.id,
+        value=1.5,
+        created_at=_now(),
     )
     db_session.add(meas)
     await db_session.commit()
@@ -72,8 +83,9 @@ async def _call(client: AsyncClient, method: str, path: str, body, headers=None)
 
 @pytest.mark.parametrize(("method", "path", "body", "table"), ENDPOINTS, ids=IDS)
 async def test_rejected_when_no_key_configured(client, records, method, path, body, table):
-    resp = await _call(client, method, path.format(**records), body,
-                       {"Authorization": f"Bearer {ADMIN_TEST_KEY}"})
+    resp = await _call(
+        client, method, path.format(**records), body, {"Authorization": f"Bearer {ADMIN_TEST_KEY}"}
+    )
     assert resp.status_code == 403
 
 
@@ -86,8 +98,9 @@ async def test_missing_key_is_401(client, admin_key, records, method, path, body
 
 @pytest.mark.parametrize(("method", "path", "body", "table"), ENDPOINTS, ids=IDS)
 async def test_wrong_key_is_403(client, admin_key, records, method, path, body, table):
-    resp = await _call(client, method, path.format(**records), body,
-                       {"Authorization": "Bearer not-the-key"})
+    resp = await _call(
+        client, method, path.format(**records), body, {"Authorization": "Bearer not-the-key"}
+    )
     assert resp.status_code == 403
 
 
@@ -99,10 +112,14 @@ async def test_right_key_succeeds_and_is_audited(
     resp = await _call(admin_client, method, path.format(**records), body)
     assert resp.status_code == 200, resp.text
     rows = (
-        await db_session.execute(
-            select(models.AuditLog).where(models.AuditLog.id.notin_(before or [-1]))
+        (
+            await db_session.execute(
+                select(models.AuditLog).where(models.AuditLog.id.notin_(before or [-1]))
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     if table is None:
         assert rows == []
         return

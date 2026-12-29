@@ -9,6 +9,7 @@ The migration tests run on a temporary SQLite file.  Set
 MIGRATION_TEST_DATABASE_URL to an empty database to run them on another
 backend (CI does this for PostgreSQL).
 """
+
 from __future__ import annotations
 
 import os
@@ -41,6 +42,7 @@ async def _diffs(url: str) -> list:
     engine = create_engine_for(url)
     try:
         async with engine.connect() as conn:
+
             def compare(sync_conn):
                 ctx = MigrationContext.configure(
                     sync_conn,
@@ -117,6 +119,9 @@ async def test_app_startup_migrates_the_configured_database(tmp_path, monkeypatc
 def test_schema_sql_is_generated_from_migrations():
     proc = subprocess.run(
         [sys.executable, str(API_DIR / "scripts" / "dump_schema.py"), "--check"],
-        cwd=REPO_DIR, capture_output=True, text=True, timeout=120,
+        cwd=REPO_DIR,
+        capture_output=True,
+        text=True,
+        timeout=120,
     )
     assert proc.returncode == 0, proc.stdout + proc.stderr

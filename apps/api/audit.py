@@ -10,6 +10,7 @@ sets the transaction-local setting ``app.audit_by_app = 'on'`` and the
 trigger skips rows while it is set.  Writes made outside the API (ingest
 scripts, psql) are still recorded by the trigger.
 """
+
 from __future__ import annotations
 
 import datetime as _dt
@@ -73,7 +74,7 @@ async def record(
             operation=operation,
             old_data=old_data,
             new_data=new_data,
-            changed_at=_dt.datetime.now(_dt.timezone.utc).replace(tzinfo=None),
+            changed_at=_dt.datetime.now(_dt.UTC).replace(tzinfo=None),
             user_id=user_id,
         )
     )

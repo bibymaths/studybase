@@ -6,13 +6,15 @@ Run Alembic migrations for a database URL.
 
 The API runs ``upgrade head`` at start-up (see ``Settings.auto_migrate``).
 """
+
 from __future__ import annotations
 
 import sys
 from pathlib import Path
 
-from alembic import command
 from alembic.config import Config
+
+from alembic import command
 
 API_DIR = Path(__file__).resolve().parent
 

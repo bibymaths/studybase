@@ -6,6 +6,7 @@ throughout the application. Database credentials, object storage
 configuration and paths to local storage can be modified here or via
 environment variables.
 """
+
 from functools import lru_cache
 
 from pydantic_settings import BaseSettings

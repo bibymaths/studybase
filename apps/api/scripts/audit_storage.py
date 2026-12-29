@@ -20,6 +20,7 @@ Exit codes:
   0 - success (audit completed)
   1 - configuration / runtime error
 """
+
 from __future__ import annotations
 
 import argparse
@@ -84,9 +85,7 @@ async def audit_storage(clean_orphans: bool) -> None:
     storage_dir = _get_storage_dir()
 
     engine = create_engine_for(db_url, echo=False)
-    session_factory = async_sessionmaker(
-        bind=engine, expire_on_commit=False, class_=AsyncSession
-    )
+    session_factory = async_sessionmaker(bind=engine, expire_on_commit=False, class_=AsyncSession)
 
     try:
         async with session_factory() as session:
@@ -98,9 +97,7 @@ async def audit_storage(clean_orphans: bool) -> None:
     finally:
         await engine.dispose()
 
-    logger.info(
-        "Loaded %d file path(s) from the database.", len(db_paths)
-    )
+    logger.info("Loaded %d file path(s) from the database.", len(db_paths))
 
     # ---------------------------------------------------------------------- #
     # Recursively scan the storage directory.
@@ -127,9 +124,7 @@ async def audit_storage(clean_orphans: bool) -> None:
 
     disk_paths_resolved: set[Path] = set(disk_resolved_to_orig.keys())
 
-    logger.info(
-        "Found %d file(s) on disk under %s.", len(disk_paths_resolved), storage_dir
-    )
+    logger.info("Found %d file(s) on disk under %s.", len(disk_paths_resolved), storage_dir)
 
     # ---------------------------------------------------------------------- #
     # Cross-reference
@@ -139,17 +134,13 @@ async def audit_storage(clean_orphans: bool) -> None:
 
     if missing_from_disk:
         for path in sorted(missing_from_disk):
-            logger.error(
-                "DB entry has no corresponding file on disk: %s", path
-            )
+            logger.error("DB entry has no corresponding file on disk: %s", path)
     else:
         logger.info("No missing files detected (all DB entries exist on disk).")
 
     if orphaned_resolved:
         for resolved in sorted(orphaned_resolved):
-            logger.warning(
-                "Orphaned file (no DB entry): %s", disk_resolved_to_orig[resolved]
-            )
+            logger.warning("Orphaned file (no DB entry): %s", disk_resolved_to_orig[resolved])
     else:
         logger.info("No orphaned files detected (all disk files are registered in DB).")
 
@@ -164,10 +155,14 @@ async def audit_storage(clean_orphans: bool) -> None:
     # ---------------------------------------------------------------------- #
     if clean_orphans and orphaned_resolved:
         print()
-        answer = input(
-            f"Are you sure you want to permanently delete "
-            f"{len(orphaned_resolved)} orphaned file(s)? [yes/no]: "
-        ).strip().lower()
+        answer = (
+            input(
+                f"Are you sure you want to permanently delete "
+                f"{len(orphaned_resolved)} orphaned file(s)? [yes/no]: "
+            )
+            .strip()
+            .lower()
+        )
 
         if answer != "yes":
             logger.info("Cleanup aborted by operator. No files were deleted.")
@@ -205,8 +200,7 @@ def main() -> None:
         "--clean-orphans",
         action="store_true",
         help=(
-            "Interactively delete disk files that have no database entry, "
-            "reclaiming NVMe space."
+            "Interactively delete disk files that have no database entry, reclaiming NVMe space."
         ),
     )
     args = parser.parse_args()
