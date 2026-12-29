@@ -64,3 +64,29 @@ async def client(db_session: AsyncSession) -> AsyncGenerator[AsyncClient, None]:
     async with AsyncClient(transport=transport, base_url="http://test") as ac:
         yield ac
     app.dependency_overrides.clear()
+
+
+# ---------------------------------------------------------------------------
+# Admin access
+# ---------------------------------------------------------------------------
+
+ADMIN_TEST_KEY = "test-admin-key"
+
+
+@pytest.fixture
+def admin_key(monkeypatch):
+    """Configure ADMIN_API_KEY on the server for the duration of one test."""
+    from config import get_settings
+
+    monkeypatch.setenv("ADMIN_API_KEY", ADMIN_TEST_KEY)
+    get_settings.cache_clear()
+    yield ADMIN_TEST_KEY
+    monkeypatch.delenv("ADMIN_API_KEY", raising=False)
+    get_settings.cache_clear()
+
+
+@pytest_asyncio.fixture
+async def admin_client(admin_key, client: AsyncClient) -> AsyncGenerator[AsyncClient, None]:
+    """A client that sends the right admin bearer token, through the real check."""
+    client.headers["Authorization"] = f"Bearer {admin_key}"
+    yield client

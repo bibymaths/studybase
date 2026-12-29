@@ -276,6 +276,12 @@ DECLARE
     v_record_id BIGINT;
     v_operation TEXT;
 BEGIN
+    -- The API writes its own audit rows (with the acting user) and sets
+    -- app.audit_by_app for the transaction; skip so nothing is logged twice.
+    IF current_setting('app.audit_by_app', true) = 'on' THEN
+        RETURN NULL;
+    END IF;
+
     -- Attempt to read a user ID set by the application layer.
     BEGIN
         v_user_id := current_setting('app.current_user_id', true);

@@ -639,7 +639,7 @@ async def test_list_datasets_filter_by_version_tag(client: AsyncClient, db_sessi
 
 @pytest.mark.asyncio
 async def test_create_new_version_increments_version_and_archives_old(
-    client: AsyncClient, db_session: AsyncSession
+    admin_client: AsyncClient, db_session: AsyncSession
 ):
     """POST /datasets/{id}/new-version creates v2, marks v1 archived, inherits metadata, clears QC."""
     from datetime import datetime, timezone
@@ -658,7 +658,7 @@ async def test_create_new_version_increments_version_and_archives_old(
     db_session.add(ds)
     await db_session.commit()
 
-    resp = await client.post(f"/datasets/{ds.id}/new-version")
+    resp = await admin_client.post(f"/datasets/{ds.id}/new-version")
     assert resp.status_code == 200
     body = resp.json()
     assert body["version"] == 2
@@ -679,14 +679,14 @@ async def test_create_new_version_increments_version_and_archives_old(
 
 
 @pytest.mark.asyncio
-async def test_create_new_version_not_found(client: AsyncClient):
+async def test_create_new_version_not_found(admin_client: AsyncClient):
     """POST /datasets/{id}/new-version returns 404 for unknown dataset."""
-    resp = await client.post("/datasets/999999/new-version")
+    resp = await admin_client.post("/datasets/999999/new-version")
     assert resp.status_code == 404
 
 
 @pytest.mark.asyncio
-async def test_create_new_version_already_archived(client: AsyncClient, db_session: AsyncSession):
+async def test_create_new_version_already_archived(admin_client: AsyncClient, db_session: AsyncSession):
     """POST /datasets/{id}/new-version returns 404 when dataset is already archived."""
     from datetime import datetime, timezone
 
@@ -702,7 +702,7 @@ async def test_create_new_version_already_archived(client: AsyncClient, db_sessi
     db_session.add(ds)
     await db_session.commit()
 
-    resp = await client.post(f"/datasets/{ds.id}/new-version")
+    resp = await admin_client.post(f"/datasets/{ds.id}/new-version")
     assert resp.status_code == 404
 
 
@@ -751,7 +751,7 @@ async def test_list_dataset_versions(client: AsyncClient, db_session: AsyncSessi
 
 
 @pytest.mark.asyncio
-async def test_create_new_version_conflict_409(client: AsyncClient, db_session: AsyncSession):
+async def test_create_new_version_conflict_409(admin_client: AsyncClient, db_session: AsyncSession):
     """POST /datasets/{id}/new-version returns 409 when a successor already exists.
 
     Simulates a race condition: a concurrent request already created a successor
@@ -785,7 +785,7 @@ async def test_create_new_version_conflict_409(client: AsyncClient, db_session: 
 
     # v1 is not archived yet (the concurrent insert bypassed the endpoint), so
     # the endpoint will find it and attempt another insert → unique violation → 409.
-    resp = await client.post(f"/datasets/{v1.id}/new-version")
+    resp = await admin_client.post(f"/datasets/{v1.id}/new-version")
     assert resp.status_code == 409
 
 

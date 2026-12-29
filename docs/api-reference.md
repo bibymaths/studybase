@@ -177,4 +177,4 @@ Add the following HTML block to any Markdown page to render an interactive Swagg
 | `GET` | `/audit-logs` | Paginated audit log |
 
 !!! info "Admin endpoints"
-    All `/admin/*` endpoints require `Authorization: Bearer <ADMIN_API_KEY>` where `ADMIN_API_KEY` is the value set in the API's environment configuration.
+    Every write (`DELETE /studies/{id}`, `DELETE /datasets/{id}`, `DELETE /measurements/{id}`, `POST /datasets/{id}/new-version`), all `/admin/*` endpoints and `GET /audit-logs` require `Authorization: Bearer <ADMIN_API_KEY>`, where `ADMIN_API_KEY` is set in the API's environment. The API answers `403` when no key is configured, `401` when no token is sent and `403` when the token is wrong. Each write adds an `audit_logs` row naming the user (`admin` for the shared key).

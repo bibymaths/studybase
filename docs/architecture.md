@@ -78,7 +78,7 @@ A GIN index (`idx_studies_fts`) enables sub-millisecond `@@` queries.
 
 1. **Async-first** — Every database call uses `SQLAlchemy` async sessions (`asyncpg` driver on PostgreSQL, `aiosqlite` for tests).
 2. **Schema separation** — ORM models (`models.py`) are never returned directly; Pydantic schemas (`schemas.py`) form the API contract.
-3. **Admin key protection** — Mutating HTTP endpoints (e.g. `PATCH /admin/…`) require an `Authorization: Bearer <ADMIN_API_KEY>` header validated by the `require_admin_key` FastAPI dependency. Data ingestion is performed via the `apps/api/scripts/ingest_study.py` script, which connects directly to the database and does not use the HTTP API.
+3. **Admin key protection** — Every mutating HTTP endpoint (`DELETE /studies|datasets|measurements/{id}`, `POST /datasets/{id}/new-version`, `PATCH /admin/…`) and `GET /audit-logs` require an `Authorization: Bearer <ADMIN_API_KEY>` header validated by the `require_admin_key` FastAPI dependency. Data ingestion is performed via the `apps/api/scripts/ingest_study.py` script, which connects directly to the database and does not use the HTTP API.
 4. **Dialect portability** — Custom SQLAlchemy type variants (`_JSONB`, `_TSVECTOR`, `_PK_TYPE`) ensure the schema and test suite run on both PostgreSQL and SQLite.
 
 ---
@@ -109,7 +109,7 @@ Key frontend components:
 | Scope | Mechanism |
 |---|---|
 | Read endpoints | Public (no authentication required) |
-| Admin / curator endpoints | `ADMIN_API_KEY` env var; returns `403` when unset or when the token does not match |
+| Writes, admin / curator endpoints and `GET /audit-logs` | `Authorization: Bearer <ADMIN_API_KEY>`; `403` when the key is not configured on the server, `401` when no token is sent, `403` when the token is wrong. Every write made through the API adds an `audit_logs` row with the acting user. |
 | GitHub Pages deployment | GitHub Actions workflow running `mkdocs gh-deploy`, pushing built site to the `gh-pages` branch with `permissions: contents: write` |
 
 ---

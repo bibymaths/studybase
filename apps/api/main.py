@@ -11,6 +11,7 @@ import csv
 import io
 import json
 import re
+import secrets
 import tempfile
 import zipfile
 from datetime import datetime, timezone
@@ -27,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from collections import deque
 
+import audit
 import manifest_schema
 import models
 import schemas
@@ -50,6 +52,42 @@ def get_paginated_query(
         stmt = stmt.where(model.id > cursor)
     stmt = stmt.order_by(asc(model.id)).limit(limit + 1)
     return stmt
+
+
+_http_bearer = HTTPBearer(auto_error=False)
+
+#: The user recorded in the audit log for requests made with the admin key.
+ADMIN_USER = "admin"
+
+
+async def require_admin_key(
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(_http_bearer),
+) -> str:
+    """Require the admin bearer token; return the acting user's id.
+
+    The expected token is read from ``ADMIN_API_KEY`` (see ``config.Settings``).
+
+    * Not configured on the server: **403**, so admin routes are never exposed
+      on an unconfigured deployment.
+    * No token sent: **401** with ``WWW-Authenticate: Bearer``.
+    * Wrong token: **403**.
+    """
+    from config import get_settings
+    settings = get_settings()
+    if not settings.admin_api_key:
+        raise HTTPException(
+            status_code=403,
+            detail="Admin API key is not configured on this server.",
+        )
+    if credentials is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Missing admin API key.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    if not secrets.compare_digest(credentials.credentials, settings.admin_api_key):
+        raise HTTPException(status_code=403, detail="Invalid admin API key.")
+    return ADMIN_USER
 
 
 @app.get("/studies", response_model=Dict[str, Any])
@@ -192,6 +230,7 @@ async def list_dataset_versions(
 @app.post("/datasets/{dataset_id}/new-version", response_model=Dict[str, Any])
 async def create_dataset_version(
         dataset_id: int,
+        user: str = Depends(require_admin_key),
         session: AsyncSession = Depends(get_session),
 ):
     """Create a new version of an existing dataset.
@@ -239,10 +278,22 @@ async def create_dataset_version(
     session.add(new_dataset)
 
     # Archive the current version.
+    old_state = audit.snapshot(current)
     current.is_archived = True
     current.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
 
     try:
+        await session.flush()
+        await audit.record(
+            session, table_name="datasets", record_id=current.id,
+            operation="UPDATE", user_id=user,
+            old_data=old_state, new_data=audit.snapshot(current),
+        )
+        await audit.record(
+            session, table_name="datasets", record_id=new_dataset.id,
+            operation="INSERT", user_id=user,
+            new_data=audit.snapshot(new_dataset),
+        )
         await session.commit()
     except IntegrityError:
         await session.rollback()
@@ -1269,6 +1320,7 @@ async def health() -> Dict[str, Any]:
 @app.delete("/studies/{study_id}", response_model=Dict[str, Any])
 async def delete_study(
     study_id: int,
+    user: str = Depends(require_admin_key),
     session: AsyncSession = Depends(get_session),
 ):
     """Soft-delete a study by setting is_deleted=True."""
@@ -1280,8 +1332,13 @@ async def delete_study(
     study = result.scalar_one_or_none()
     if study is None:
         raise HTTPException(status_code=404, detail="Study not found")
+    old_state = audit.snapshot(study)
     study.is_deleted = True
     study.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    await audit.record(
+        session, table_name="studies", record_id=study.id,
+        operation="DELETE", user_id=user, old_data=old_state,
+    )
     await session.commit()
     return {"deleted": True, "id": study_id}
 
@@ -1289,6 +1346,7 @@ async def delete_study(
 @app.delete("/datasets/{dataset_id}", response_model=Dict[str, Any])
 async def delete_dataset(
     dataset_id: int,
+    user: str = Depends(require_admin_key),
     session: AsyncSession = Depends(get_session),
 ):
     """Soft-delete a dataset by setting is_deleted=True."""
@@ -1300,8 +1358,13 @@ async def delete_dataset(
     dataset = result.scalar_one_or_none()
     if dataset is None:
         raise HTTPException(status_code=404, detail="Dataset not found")
+    old_state = audit.snapshot(dataset)
     dataset.is_deleted = True
     dataset.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    await audit.record(
+        session, table_name="datasets", record_id=dataset.id,
+        operation="DELETE", user_id=user, old_data=old_state,
+    )
     await session.commit()
     return {"deleted": True, "id": dataset_id}
 
@@ -1309,6 +1372,7 @@ async def delete_dataset(
 @app.delete("/measurements/{measurement_id}", response_model=Dict[str, Any])
 async def delete_measurement(
     measurement_id: int,
+    user: str = Depends(require_admin_key),
     session: AsyncSession = Depends(get_session),
 ):
     """Soft-delete a measurement by setting is_deleted=True."""
@@ -1320,7 +1384,12 @@ async def delete_measurement(
     measurement = result.scalar_one_or_none()
     if measurement is None:
         raise HTTPException(status_code=404, detail="Measurement not found")
+    old_state = audit.snapshot(measurement)
     measurement.is_deleted = True
+    await audit.record(
+        session, table_name="measurements", record_id=measurement.id,
+        operation="DELETE", user_id=user, old_data=old_state,
+    )
     await session.commit()
     return {"deleted": True, "id": measurement_id}
 
@@ -1587,30 +1656,6 @@ def _ontology_completeness(ontology: Optional[dict]) -> float:
     return round(present / len(_ONTOLOGY_EXPECTED_KEYS), 2)
 
 
-_http_bearer = HTTPBearer(auto_error=False)
-
-
-async def require_admin_key(
-    credentials: Optional[HTTPAuthorizationCredentials] = Depends(_http_bearer),
-) -> None:
-    """Require a valid Bearer token for admin endpoints.
-
-    The expected token is read from the ``ADMIN_API_KEY`` environment variable
-    (see ``config.Settings``).  When the variable is not set the endpoint
-    always returns **403** so that admin routes are never accidentally exposed
-    on unconfigured deployments.
-    """
-    from config import get_settings
-    settings = get_settings()
-    if not settings.admin_api_key:
-        raise HTTPException(
-            status_code=403,
-            detail="Admin API key is not configured on this server.",
-        )
-    if credentials is None or credentials.credentials != settings.admin_api_key:
-        raise HTTPException(status_code=403, detail="Invalid or missing admin API key.")
-
-
 @app.get("/admin/curation", response_model=Dict[str, Any])
 async def get_curation_dashboard(
     _: None = Depends(require_admin_key),
@@ -1661,7 +1706,7 @@ async def get_curation_dashboard(
 async def update_study_ontology(
     study_id: int,
     body: schemas.OntologyUpdateRequest,
-    _: None = Depends(require_admin_key),
+    user: str = Depends(require_admin_key),
     session: AsyncSession = Depends(get_session),
 ):
     """Replace the ontology JSONB for a study and return the updated record.
@@ -1680,8 +1725,14 @@ async def update_study_ontology(
     if study is None:
         raise HTTPException(status_code=404, detail="Study not found")
 
+    old_state = audit.snapshot(study)
     study.ontology = body.ontology
     study.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    await audit.record(
+        session, table_name="studies", record_id=study.id,
+        operation="UPDATE", user_id=user,
+        old_data=old_state, new_data=audit.snapshot(study),
+    )
     await session.commit()
     await session.refresh(study)
 
@@ -1702,9 +1753,10 @@ async def list_audit_logs(
     record_id: Optional[int] = Query(None, description="Filter by record ID"),
     limit: int = Query(50, gt=0, le=200),
     cursor: Optional[int] = Query(None),
+    _: str = Depends(require_admin_key),
     session: AsyncSession = Depends(get_session),
 ):
-    """Return a paginated list of audit log entries."""
+    """Return a paginated list of audit log entries (admin only)."""
     filters: List[Any] = []
     if table_name is not None:
         filters.append(models.AuditLog.table_name == table_name)
