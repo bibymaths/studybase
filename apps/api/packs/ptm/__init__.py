@@ -13,6 +13,11 @@ PACK = Pack(
     models="packs.ptm.models",
     migrations=Path(__file__).parent / "migrations",
     web_view="matrix",
+    measurement_scales={
+        "ptm": "linear",
+        "ptm_intensity": "linear",
+        "ptm_log2_ratio": "log",
+    },
     ontology_fields=(
         OntologyField(
             "mod_unimod",

@@ -13,6 +13,12 @@ PACK = Pack(
     models="packs.rnaseq.models",
     migrations=Path(__file__).parent / "migrations",
     web_view="matrix",
+    measurement_scales={
+        "rna_count": "linear",
+        "rna_tpm": "linear",
+        "rna_log2_cpm": "log",
+        "rna_log2_fold_change": "log",
+    },
     accession_types=(
         AccessionType("geo", r"^GSE\d+$", "NCBI GEO series accession, e.g. GSE12345"),
         AccessionType("sra", r"^SRP\d+$", "NCBI SRA project accession, e.g. SRP123456"),

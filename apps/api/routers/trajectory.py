@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import asc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import models
+import packkit
 import schemas
 from database import get_session
 
@@ -23,6 +24,22 @@ async def get_feature_trajectory(
         None,
         description="Restrict to a specific measurement type (e.g. rna_tpm, rna_count).",
     ),
+    baseline: str = Query(
+        "first_timepoint",
+        min_length=1,
+        description=(
+            "Timepoint to normalize against: first_timepoint (default), none (no "
+            "normalization), or the label of a timepoint (a named condition, e.g. ctrl)."
+        ),
+    ),
+    scale: Literal["linear", "log"] | None = Query(
+        None,
+        description=(
+            "linear: normalized = mean / baseline mean; log (values already on a log "
+            "scale): normalized = mean - baseline mean. Default: the scale the pack "
+            "declares for the measurement type, else linear."
+        ),
+    ),
     session: AsyncSession = Depends(get_session),
 ):
     """Global Gene/Feature Search.
@@ -34,10 +51,13 @@ async def get_feature_trajectory(
 
     * Timepoints ordered chronologically (by ``time_value`` then ``id``).
     * Per-timepoint mean expression value averaged across all associated samples.
-    * Values normalised relative to the **control timepoint** — defined as the
-      first (earliest) timepoint in each dataset.  ``normalized_value`` is
-      ``mean_value / control_mean``; it is ``None`` when the control mean is
-      zero or missing.
+    * ``normalized_value`` relative to the **baseline** timepoint (``baseline``:
+      the first timepoint by default, a named one, or none), as a ratio on a
+      linear scale or a difference on a log scale (``scale``; by default the
+      scale the measurement type's pack declares, else linear).  Each dataset's
+      ``normalization`` says what was applied; when the baseline is missing,
+      has no values, or is zero on a linear scale, normalized values are
+      ``None`` and ``normalization.reason`` says why.
     """
     # ------------------------------------------------------------------
     # Step 1 – find features whose name matches (case-insensitive) in
@@ -167,14 +187,22 @@ async def get_feature_trajectory(
         ds_map[dataset.id][1].append(feature)
 
     results: list[schemas.StudyTrajectory] = []
+    types_by_feature: dict[int, set[str]] = {}
+    for m in all_measurements:
+        if m.measurement_type is not None:
+            types_by_feature.setdefault(m.feature_id, set()).add(m.measurement_type)
+
     for study_id, (study, ds_map) in sorted(study_index.items()):
         study_datasets: list[schemas.DatasetTrajectory] = []
 
         for dataset_id, (dataset, features) in sorted(ds_map.items()):
             timepoints = timepoints_by_dataset.get(dataset_id, [])
-            control_tp_id: int | None = timepoints[0].id if timepoints else None
+            control_tp_id, baseline_reason = _baseline_timepoint(baseline, timepoints)
 
             for feature in features:
+                applied_scale, scale_source = _scale_for(
+                    scale, measurement_type, types_by_feature.get(feature.id, set())
+                )
                 control_mean: float | None = None
                 trajectory: list[schemas.TimepointTrajectory] = []
 
@@ -203,14 +231,20 @@ async def get_feature_trajectory(
                         )
                     )
 
-                # Back-fill normalized_value relative to the control mean.
-                for t in trajectory:
-                    if (
-                        control_mean is not None
-                        and control_mean != 0.0
-                        and t.mean_value is not None
-                    ):
-                        t.normalized_value = t.mean_value / control_mean
+                # Back-fill normalized_value relative to the baseline mean.
+                reason = baseline_reason
+                if reason is None and control_mean is None:
+                    reason = "the baseline timepoint has no values for this feature"
+                if reason is None and applied_scale == "linear" and control_mean == 0.0:
+                    reason = "the baseline mean is zero, so a ratio is undefined"
+                if reason is None:
+                    for t in trajectory:
+                        if t.mean_value is None:
+                            continue
+                        if applied_scale == "log":
+                            t.normalized_value = t.mean_value - control_mean
+                        else:
+                            t.normalized_value = t.mean_value / control_mean
 
                 study_datasets.append(
                     schemas.DatasetTrajectory(
@@ -221,6 +255,13 @@ async def get_feature_trajectory(
                         feature_id=feature.id,
                         feature_name=feature.name,
                         feature_type=feature.feature_type,
+                        normalization=schemas.TrajectoryNormalization(
+                            baseline=baseline,
+                            scale=applied_scale,
+                            source=scale_source,
+                            baseline_timepoint_id=control_tp_id,
+                            reason=reason,
+                        ),
                         trajectory=trajectory,
                     )
                 )
@@ -238,3 +279,32 @@ async def get_feature_trajectory(
         total_datasets=len(dataset_ids),
         results=results,
     )
+
+
+def _baseline_timepoint(baseline: str, timepoints: list[Any]) -> tuple[int | None, str | None]:
+    """The baseline timepoint's id, or None with the reason there is none."""
+    if baseline == "none":
+        return None, "baseline is none: no normalization was requested"
+    if not timepoints:
+        return None, "the dataset has no timepoints"
+    if baseline == "first_timepoint":
+        return timepoints[0].id, None
+    for tp in timepoints:
+        if tp.label == baseline:
+            return tp.id, None
+    return None, f"no timepoint labelled '{baseline}' in this dataset"
+
+
+def _scale_for(
+    requested: str | None, measurement_type: str | None, feature_types: set[str]
+) -> tuple[str, str]:
+    """The scale to apply and where it came from: query, pack or default."""
+    if requested is not None:
+        return requested, "query"
+    candidate = measurement_type
+    if candidate is None and len(feature_types) == 1:
+        candidate = next(iter(feature_types))
+    declared = packkit.measurement_scale(candidate)
+    if declared is not None:
+        return declared, "pack"
+    return "linear", "default"

@@ -100,6 +100,9 @@ class Pack:
     accession_rules: tuple[AccessionRule, ...] = ()
     #: Callables ``(dataset_manifest) -> None`` that raise ValueError.
     dataset_rules: tuple[Any, ...] = ()
+    #: Scale of each measurement type it defines: "linear" or "log".  Sets how
+    #: trajectories are normalized (ratio or difference to the baseline).
+    measurement_scales: dict[str, str] = field(default_factory=dict)
 
     def tables(self) -> list[str]:
         """Names of the tables this pack defines (imports its models)."""
@@ -222,6 +225,16 @@ def load_models() -> None:
         importlib.import_module(pack.models)
         for name in set(Base.metadata.tables) - before:
             Base.metadata.tables[name].info["pack_module"] = pack.models
+
+
+def measurement_scale(measurement_type: str | None, packs: list[Pack] | None = None) -> str | None:
+    """The scale ("linear" or "log") a pack declares for ``measurement_type``."""
+    if measurement_type is None:
+        return None
+    for pack in enabled() if packs is None else packs:
+        if measurement_type in pack.measurement_scales:
+            return pack.measurement_scales[measurement_type]
+    return None
 
 
 def migration_dirs() -> list[Path]:
