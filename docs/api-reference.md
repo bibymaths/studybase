@@ -35,6 +35,8 @@ These Pydantic models define the *external* API contract (request bodies and res
 
 ::: schemas.TimepointTrajectory
 
+::: schemas.TrajectoryNormalization
+
 ::: schemas.DatasetTrajectory
 
 ::: schemas.StudyTrajectory
@@ -69,17 +71,17 @@ These classes are the schema; the Alembic migrations build it and `packages/db/s
 
 ::: models.File
 
-::: models.GeneFeature
+::: packs.rnaseq.models.GeneFeature
 
-::: models.ExpressionMeasurement
+::: packs.rnaseq.models.ExpressionMeasurement
 
-::: models.Protein
+::: packs.ptm.models.Protein
 
-::: models.Peptide
+::: packs.ptm.models.Peptide
 
-::: models.PtmSite
+::: packs.ptm.models.PtmSite
 
-::: models.PtmMeasurement
+::: packs.ptm.models.PtmMeasurement
 
 ---
 
