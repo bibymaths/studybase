@@ -182,6 +182,19 @@ class _StudyBase(BaseModel):
         return self
 
 
+def _merge(kind: str, items: list[tuple[str, Any]]) -> list[Any]:
+    """Fields in first-seen order; two packs may share one only if it is identical."""
+    seen: dict[str, tuple[str, Any]] = {}
+    for owner, item in items:
+        if item.name in seen and seen[item.name][1] != item:
+            raise ValueError(
+                f"{kind} '{item.name}' is defined differently by {seen[item.name][0]} "
+                f"and {owner}; use one definition (see packkit.ACCESSIONS)"
+            )
+        seen.setdefault(item.name, (owner, item))
+    return [item for _, item in seen.values()]
+
+
 @dataclass(frozen=True)
 class ManifestModels:
     StudyManifest: type[BaseModel]
@@ -194,9 +207,11 @@ def build(packs: list[packkit.Pack]) -> ManifestModels:
     """The manifest models for the core and ``packs``."""
     open_map = ConfigDict(extra="allow")
 
-    ontology_fields = list(CORE_ONTOLOGY_FIELDS)
-    for pack in packs:
-        ontology_fields += list(pack.ontology_fields)
+    ontology_fields = _merge(
+        "ontology field",
+        [("core", f) for f in CORE_ONTOLOGY_FIELDS]
+        + [(p.name, f) for p in packs for f in p.ontology_fields],
+    )
     ontology = create_model(
         "OntologyTerms",
         __config__=open_map,
@@ -206,12 +221,11 @@ def build(packs: list[packkit.Pack]) -> ManifestModels:
     )
 
     accession_fields: dict[str, Any] = {}
-    for pack in packs:
-        for a in pack.accession_types:
-            accession_fields[a.name] = (
-                Annotated[str, Field(pattern=a.pattern)] | None,
-                Field(None, description=a.description),
-            )
+    for a in _merge("accession type", [(p.name, a) for p in packs for a in p.accession_types]):
+        accession_fields[a.name] = (
+            Annotated[str, Field(pattern=a.pattern)] | None,
+            Field(None, description=a.description),
+        )
     accessions = create_model(
         "RepositoryAccessions",
         __config__=open_map,

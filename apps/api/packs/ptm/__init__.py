@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from packkit import AccessionRule, AccessionType, Modality, OntologyField, Pack
+from packkit import ACCESSIONS, AccessionRule, Modality, OntologyField, Pack
 
 PACK = Pack(
     name="ptm",
@@ -25,12 +25,7 @@ PACK = Pack(
             description="List of UniMod modification identifiers for PTM studies",
         ),
     ),
-    accession_types=(
-        AccessionType("pride", r"^PXD\d+$", "PRIDE archive accession, e.g. PXD000001"),
-        AccessionType(
-            "proteome_exchange", r"^PXD\d+$", "ProteomeXchange accession, e.g. PXD000001"
-        ),
-    ),
+    accession_types=(ACCESSIONS["pride"], ACCESSIONS["proteome_exchange"]),
     accession_rules=(
         AccessionRule(
             modality="ptm",

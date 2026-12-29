@@ -159,3 +159,12 @@ async def test_switching_a_pack_off_keeps_migrations_working(tmp_path):
     finally:
         await engine.dispose()
     assert {"gene_features", "ptm_sites"} <= tables
+
+
+def test_pack_tables_are_known_without_loading_models_first():
+    """describe() works in a fresh process, before anything imported models.py."""
+    proc = subprocess.run(
+        [sys.executable, "-c", "import packkit; print(packkit.select('rnaseq')[0].tables())"],
+        cwd=API_DIR, capture_output=True, text=True, timeout=60,
+    )
+    assert "gene_features" in proc.stdout, proc.stderr

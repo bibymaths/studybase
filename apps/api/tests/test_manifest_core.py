@@ -94,3 +94,23 @@ def test_published_schema_file_is_current():
         timeout=120,
     )
     assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+def test_packs_may_share_an_identical_field():
+    shared = packkit.AccessionType("geo", r"^GSE\d+$", "GEO series")
+    a = packkit.Pack(name="a", title="A", accession_types=(shared,))
+    b = packkit.Pack(name="b", title="B", accession_types=(shared,))
+    models = manifest_schema.build([a, b])
+    assert "geo" in models.RepositoryAccessions.model_fields
+
+
+def test_packs_may_not_define_one_field_two_ways():
+    a = packkit.Pack(name="a", title="A", accession_types=(packkit.AccessionType("x", r"^A\d+$"),))
+    b = packkit.Pack(name="b", title="B", accession_types=(packkit.AccessionType("x", r"^B\d+$"),))
+    with pytest.raises(ValueError, match="x"):
+        manifest_schema.build([a, b])
+
+
+def test_common_accession_types_are_shared():
+    names = {"geo", "sra", "arrayexpress", "pride", "proteome_exchange", "bioproject"}
+    assert names <= set(packkit.ACCESSIONS)

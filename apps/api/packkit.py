@@ -67,6 +67,34 @@ class AccessionType:
     description: str = ""
 
 
+#: Repository accessions several packs use.  Packs reuse these objects, so a
+#: key always has one pattern; the manifest refuses two different definitions.
+ACCESSIONS: dict[str, AccessionType] = {
+    a.name: a
+    for a in (
+        AccessionType("geo", r"^GSE\d+$", "NCBI GEO series accession, e.g. GSE12345"),
+        AccessionType("sra", r"^SRP\d+$", "NCBI SRA project accession, e.g. SRP123456"),
+        AccessionType(
+            "arrayexpress", r"^E-[A-Z]{4}-\d+$", "ArrayExpress / BioStudies, e.g. E-MTAB-1234"
+        ),
+        AccessionType(
+            "bioproject", r"^PRJ(NA|EB|DB)\d+$", "BioProject (NCBI, ENA, DDBJ), e.g. PRJNA12345"
+        ),
+        AccessionType("pride", r"^PXD\d+$", "PRIDE archive accession, e.g. PXD000001"),
+        AccessionType(
+            "proteome_exchange", r"^PXD\d+$", "ProteomeXchange accession, e.g. PXD000001"
+        ),
+        AccessionType(
+            "ega", r"^EGAS\d{11}$", "European Genome-phenome Archive study, e.g. EGAS00001000001"
+        ),
+        AccessionType("metabolights", r"^MTBLS\d+$", "MetaboLights study accession, e.g. MTBLS1"),
+        AccessionType(
+            "metabolomics_workbench", r"^ST\d{6}$", "Metabolomics Workbench study, e.g. ST000001"
+        ),
+    )
+}
+
+
 @dataclass(frozen=True)
 class AccessionRule:
     """Studies with a dataset of ``modality`` must give one of ``any_of``."""
@@ -108,11 +136,13 @@ class Pack:
         """Names of the tables this pack defines (imports its models)."""
         if not self.models:
             return []
-        from database import Base
-
         module = importlib.import_module(self.models)
         return sorted(
-            t.name for t in Base.metadata.sorted_tables if _table_module(t) == module.__name__
+            obj.__table__.name
+            for obj in vars(module).values()
+            if isinstance(obj, type)
+            and obj.__module__ == module.__name__
+            and hasattr(obj, "__table__")
         )
 
     def describe(self) -> dict[str, Any]:
@@ -130,8 +160,6 @@ class Pack:
         }
 
 
-def _table_module(table) -> str | None:
-    return table.info.get("pack_module")
 
 
 def _resolve(ref: str):
@@ -216,15 +244,11 @@ def load_models() -> None:
     if _loaded:
         return
     _loaded = True
-    from database import Base
 
     for pack in enabled():
         if not pack.models:
             continue
-        before = set(Base.metadata.tables)
         importlib.import_module(pack.models)
-        for name in set(Base.metadata.tables) - before:
-            Base.metadata.tables[name].info["pack_module"] = pack.models
 
 
 def measurement_scale(measurement_type: str | None, packs: list[Pack] | None = None) -> str | None:

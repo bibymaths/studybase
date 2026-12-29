@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from packkit import AccessionRule, AccessionType, Modality, Pack
+from packkit import ACCESSIONS, AccessionRule, Modality, Pack
 
 PACK = Pack(
     name="rnaseq",
@@ -19,10 +19,7 @@ PACK = Pack(
         "rna_log2_cpm": "log",
         "rna_log2_fold_change": "log",
     },
-    accession_types=(
-        AccessionType("geo", r"^GSE\d+$", "NCBI GEO series accession, e.g. GSE12345"),
-        AccessionType("sra", r"^SRP\d+$", "NCBI SRA project accession, e.g. SRP123456"),
-    ),
+    accession_types=(ACCESSIONS["geo"], ACCESSIONS["sra"]),
     accession_rules=(
         AccessionRule(
             modality="rna_seq",
