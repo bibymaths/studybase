@@ -13,7 +13,7 @@ import audit
 import models
 import schemas
 from database import get_session
-from deps import get_paginated_query, require_admin_key
+from deps import Principal, get_paginated_query, require_admin
 
 router = APIRouter()
 
@@ -98,7 +98,7 @@ async def list_measurements(
 @router.delete("/measurements/{measurement_id}", response_model=dict[str, Any])
 async def delete_measurement(
     measurement_id: int,
-    user: str = Depends(require_admin_key),
+    user: Principal = Depends(require_admin),
     session: AsyncSession = Depends(get_session),
 ):
     """Soft-delete a measurement by setting is_deleted=True."""
@@ -117,7 +117,7 @@ async def delete_measurement(
         table_name="measurements",
         record_id=measurement.id,
         operation="DELETE",
-        user_id=user,
+        user_id=user.username,
         old_data=old_state,
     )
     await session.commit()

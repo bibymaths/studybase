@@ -107,6 +107,45 @@ With `ENVIRONMENT=production` the API refuses to start, with a message naming
 what is missing, until `ADMIN_API_KEY` is set (32 characters or more) and
 `CORS_ORIGINS` is not `*`.
 
+## Storage
+
+Ingest copies each study's files into storage under `studies/<study id>/`,
+with their MD5 checksum (a file whose declared `checksum_md5` differs is
+refused); `GET /files/{id}` streams them back. `STORAGE_BACKEND` chooses where:
+
+| Backend | Settings | Needs |
+|---|---|---|
+| `local` (default) | `STORAGE_DIR` | nothing |
+| `s3` | `S3_BUCKET_NAME`, and `S3_ENDPOINT_URL` for MinIO (credentials: `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, or the usual AWS settings), optional `S3_REGION`, `S3_PREFIX` | `pip install -e ".[s3]"` |
+
+`python apps/api/scripts/audit_storage.py` compares the file records with the
+storage: a dry run by default, `--clean-orphans` deletes objects no record
+refers to, after asking. File records from before this storage layer hold an
+absolute path; they keep working on local storage and are never rewritten.
+
+## Authentication
+
+`AUTH_MODE` chooses who may write (the same modes and roles as platform-template):
+
+| Mode | Who logs in | Use |
+|---|---|---|
+| `jwt` (default) | users in the `users` table, with passwords; `POST /auth/login` returns a token | shared deployments |
+| `single-user` | one admin, `ADMIN_USERNAME` / `ADMIN_PASSWORD` | one maintainer |
+| `none` | nobody: requests from this machine are trusted as admin, others refused | local work only; refused in production |
+
+Roles: **viewer** < **curator** (curation dashboard, ontology edits, new dataset
+versions, audit log) < **admin** (deletes, users). Reading the catalogue needs
+no login. Every write records the user in the audit log.
+
+- **First admin** (jwt): set `ADMIN_USERNAME` and `ADMIN_PASSWORD`, and the API
+  creates that admin at start-up if missing; or run
+  `python apps/api/scripts/create_user.py --username ada --role admin`.
+- **More users:** `POST /admin/users` (admin), or the script above.
+- **Tokens** are signed with `JWT_SECRET` (required in production) and last
+  `JWT_EXPIRE_MINUTES`. The web app keeps the token in an httpOnly cookie.
+- **Scripts and automation:** `ADMIN_API_KEY` is a service token with the
+  admin role in every mode (`Authorization: Bearer <key>`).
+
 ## Backups and maintenance
 
 Without Docker, on the configured database (SQLite or PostgreSQL):

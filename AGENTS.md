@@ -26,9 +26,10 @@ workspace), SQLite by default and PostgreSQL optionally. Data types are packs
 - **No silent changes to data.** Do not drop, rename, convert or fill values
   during ingest or export; a missing value stays missing (never zero). Keep
   unknown manifest keys.
-- **Every write is protected and audited.** New write endpoints use the admin
-  dependency (`deps.require_admin_key`) and record an audit row
-  (`audit.record`).
+- **Every write is protected and audited.** New write endpoints need a role
+  (`deps.require_curator` or `deps.require_admin`) and record an audit row
+  with the user (`audit.record(..., user_id=user.username)`); add them to the
+  role matrix in `tests/test_auth.py`.
 - **Configuration through settings.** New settings go in `apps/api/config.py`
   and `infra/.env.example`, with a comment (a test checks the example lists
   them all).

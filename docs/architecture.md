@@ -24,7 +24,7 @@ graph LR
 
     subgraph Admin
         CU[Curator Dashboard<br/>/admin/curation]
-        AK[Admin API Key<br/>require_admin_key]
+        AK[Login and roles<br/>auth.require_role]
     end
 
     W -->|HTTP / Next.js proxy| F
@@ -78,7 +78,7 @@ A GIN index (`idx_studies_fts`) enables sub-millisecond `@@` queries.
 
 1. **Async-first** — Every database call uses `SQLAlchemy` async sessions (`asyncpg` driver on PostgreSQL, `aiosqlite` for tests).
 2. **Schema separation** — ORM models (`models.py`) are never returned directly; Pydantic schemas (`schemas.py`) form the API contract.
-3. **Admin key protection** — Every mutating HTTP endpoint (`DELETE /studies|datasets|measurements/{id}`, `POST /datasets/{id}/new-version`, `PATCH /admin/…`) and `GET /audit-logs` require an `Authorization: Bearer <ADMIN_API_KEY>` header validated by the `require_admin_key` FastAPI dependency. Data ingestion is performed via the `apps/api/scripts/ingest_study.py` script, which connects directly to the database and does not use the HTTP API.
+3. **Role checks** — Every mutating HTTP endpoint (`DELETE /studies|datasets|measurements/{id}`, `POST /datasets/{id}/new-version`, `PATCH /admin/…`) and `GET /audit-logs` require a bearer token with the curator or admin role (`auth.require_role`; see [Deployment](deployment.md#authentication)). Data ingestion is performed via the `apps/api/scripts/ingest_study.py` script, which connects directly to the database and does not use the HTTP API.
 4. **Dialect portability** — Custom SQLAlchemy type variants (`_JSONB`, `_TSVECTOR`, `_PK_TYPE`) ensure the schema and test suite run on both PostgreSQL and SQLite.
 
 ---
@@ -117,7 +117,7 @@ Key frontend components:
 | Scope | Mechanism |
 |---|---|
 | Read endpoints | Public (no authentication required) |
-| Writes, admin / curator endpoints and `GET /audit-logs` | `Authorization: Bearer <ADMIN_API_KEY>`; `403` when the key is not configured on the server, `401` when no token is sent, `403` when the token is wrong. Every write made through the API adds an `audit_logs` row with the acting user. |
+| Writes, curator / admin endpoints and `GET /audit-logs` | Login with roles viewer < curator < admin (`AUTH_MODE` jwt, single-user or none); bearer tokens (JWT); `ADMIN_API_KEY` as an admin service token. Every write adds an `audit_logs` row with the user. See [Deployment](deployment.md#authentication). |
 | GitHub Pages deployment | GitHub Actions workflow (`docs.yml`): `zensical build --strict`, then `actions/upload-pages-artifact` and `actions/deploy-pages` (permissions `pages: write`, `id-token: write`); no `gh-pages` branch |
 
 ---

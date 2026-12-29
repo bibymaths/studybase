@@ -17,6 +17,7 @@ nav = [
   { "Data Ingestion Guide" = "data-ingestion.md" },
   { "Deployment" = "deployment.md" },
   { "Packs" = "packs.md" },
+  { "Conventions" = "conventions.md" },
 ]
 
 [project.theme]

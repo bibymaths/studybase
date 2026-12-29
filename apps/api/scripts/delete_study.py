@@ -32,6 +32,7 @@ import os
 import sys
 from pathlib import Path
 
+from sqlalchemy import delete as sa_delete
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -41,6 +42,7 @@ if str(_API_DIR) not in sys.path:
     sys.path.insert(0, str(_API_DIR))
 
 import models  # noqa: E402 (needs the sys.path entry above)
+import storage  # noqa: E402 (needs the sys.path entry above)
 from config import get_settings  # noqa: E402 (needs the sys.path entry above)
 from database import create_engine_for  # noqa: E402 (needs the sys.path entry above)
 
@@ -66,24 +68,17 @@ def _get_database_url() -> str:
     return os.environ.get("DATABASE_URL") or get_settings().database_url
 
 
-def _get_storage_dir() -> Path:
-    raw = os.environ.get("STORAGE_DIR", "./storage")
-    return Path(raw).resolve()
-
-
 # ---------------------------------------------------------------------------
 # Core deletion logic
 # ---------------------------------------------------------------------------
 
 
 async def delete_study(study_id: int) -> None:
-    storage_dir = _get_storage_dir()
     db_url = _get_database_url()
     engine = create_engine_for(db_url, echo=False)
     session_factory = async_sessionmaker(bind=engine, expire_on_commit=False, class_=AsyncSession)
 
-    file_paths: list[Path] = []
-    staging_dirs: set[Path] = set()
+    file_paths: list[str] = []
     study_name: str = ""
 
     try:
@@ -129,10 +124,18 @@ async def delete_study(study_id: int) -> None:
                 .where(models.Dataset.study_id == study_id)
             )
             path_result = await session.execute(path_stmt)
-            for (raw_path,) in path_result.all():
-                p = Path(raw_path)
-                file_paths.append(p)
-                staging_dirs.add(p.parent)
+            file_paths.extend(raw for (raw,) in path_result.all())
+            # Files ingest registered without a dataset live under the study's
+            # storage prefix; their rows do not cascade, so remove them here.
+            prefix = f"studies/{study_id}/"
+            loose = await session.execute(
+                select(models.File).where(
+                    models.File.dataset_id.is_(None), models.File.path.startswith(prefix)
+                )
+            )
+            for file_row in loose.scalars().all():
+                file_paths.append(file_row.path)
+                await session.delete(file_row)
 
             # ------------------------------------------------------------------ #
             # Phase 1: Database deletion
@@ -140,7 +143,10 @@ async def delete_study(study_id: int) -> None:
             # Datasets, Samples, Features, Measurements, and Files.
             # ------------------------------------------------------------------ #
             try:
-                await session.delete(study)
+                # A SQL DELETE, so the database's ON DELETE CASCADE removes the
+                # datasets, samples, features, measurements and files.  (The ORM's
+                # session.delete() would set datasets.study_id to NULL instead.)
+                await session.execute(sa_delete(models.Study).where(models.Study.id == study_id))
                 await session.commit()
                 logger.info(
                     "Phase 1 complete — study id=%d ('%s') deleted from database.",
@@ -155,43 +161,38 @@ async def delete_study(study_id: int) -> None:
         await engine.dispose()
 
     # ---------------------------------------------------------------------- #
-    # Phase 2: File system cleanup (only reached after successful commit)
-    # Only files whose resolved path is within STORAGE_DIR are deleted.
+    # Phase 2: storage cleanup (only reached after a successful commit).
+    # Everything under the study's prefix, plus its records' keys.  Absolute
+    # paths from before #47 are deleted only when they are inside STORAGE_DIR.
     # ---------------------------------------------------------------------- #
-    deleted_count = 0
-    for path in file_paths:
-        # Safety guard: refuse to delete anything outside the storage root.
-        try:
-            path.resolve().relative_to(storage_dir)
-        except ValueError:
-            logger.error(
-                "Refusing to delete %s — resolved path is outside STORAGE_DIR %s",
-                path,
-                storage_dir,
-            )
-            continue
-
-        if path.exists():
+    store = storage.get_storage()
+    keys = set(store.keys(f"studies/{study_id}/"))
+    for raw in file_paths:
+        path = Path(raw)
+        if not path.is_absolute():
+            keys.add(raw)
+        elif isinstance(store, storage.LocalStorage):
             try:
-                path.unlink()
-                deleted_count += 1
-                logger.info("Deleted file: %s", path)
-            except OSError as exc:
-                logger.error("Could not delete file %s: %s", path, exc)
+                keys.add(path.resolve().relative_to(store.root).as_posix())
+            except ValueError:
+                logger.error("Refusing to delete %s: it is outside STORAGE_DIR %s", raw, store.root)
         else:
-            logger.warning("File already missing (skipping): %s", path)
+            logger.error("Refusing to delete %s: not in the configured storage", raw)
+    deleted_count = 0
+    for key in sorted(keys):
+        if not store.exists(key):
+            logger.warning("Already missing from storage (skipping): %s", key)
+            continue
+        try:
+            store.delete(key)
+            deleted_count += 1
+            logger.info("Deleted from storage: %s", key)
+        except Exception as exc:  # noqa: BLE001
+            logger.error("Could not delete %s: %s", key, exc)
 
-    for staging_dir in staging_dirs:
-        if staging_dir.exists() and not any(staging_dir.iterdir()):
-            try:
-                staging_dir.rmdir()
-                logger.info("Removed empty staging directory: %s", staging_dir)
-            except OSError as exc:
-                logger.warning("Could not remove staging directory %s: %s", staging_dir, exc)
-
-    logger.info("Phase 2 complete — %d physical file(s) deleted.", deleted_count)
+    logger.info("Phase 2 complete — %d stored file(s) deleted.", deleted_count)
     logger.info(
-        "Study id=%d ('%s') fully removed from database and filesystem.",
+        "Study id=%d ('%s') fully removed from database and storage.",
         study_id,
         study_name,
     )

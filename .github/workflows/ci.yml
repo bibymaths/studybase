@@ -65,6 +65,30 @@ jobs:
       - run: uv sync --frozen --extra dev --extra postgres --python ${{ matrix.python }}
       - run: uv run pytest -q
 
+  api-storage-s3:
+    # The storage contract over real HTTP against an S3 endpoint.  MinIO no
+    # longer publishes container images, so this uses moto's S3 server.
+    name: API – storage on an S3 endpoint
+    runs-on: ubuntu-latest
+    env:
+      STORAGE_TEST_S3_ENDPOINT: http://localhost:9000
+      STORAGE_TEST_S3_KEY: testing
+      STORAGE_TEST_S3_SECRET: testing
+    defaults:
+      run:
+        working-directory: apps/api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.14.0"
+      - run: uv sync --frozen --extra dev --extra s3 --python 3.12
+      - name: Start an S3 server
+        run: |
+          uv run --with "moto[server]==5.2.7" moto_server -p 9000 > moto.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://localhost:9000/ >/dev/null && break; sleep 1; done
+      - run: uv run pytest -q tests/test_storage.py
+
   api-core-only:
     name: API – core alone (PACKS=none)
     runs-on: ubuntu-latest
@@ -148,8 +172,10 @@ jobs:
           python scripts/init_project.py --name "Acme Omics" --slug acme-omics \
             --author "Ada Lovelace" --email ada@acme.example --repository acme/acme-omics
       - name: Nothing of the template's names is left
+        # Links to the sibling template (docs/conventions.md) are expected.
         run: |
-          ! git grep -n -E "Studybase|studybase|Abhinav|bibymaths" -- . ':!release_notes'
+          ! git grep -n -E "Studybase|studybase|Abhinav|bibymaths" -- . \
+            | grep -v "bibymaths/platform-template"
       - name: The generated project's API tests pass
         working-directory: apps/api
         run: uv sync --frozen --extra dev --python 3.12 && uv run pytest -q

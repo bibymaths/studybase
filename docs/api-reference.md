@@ -175,6 +175,9 @@ Add the following HTML block to any Markdown page to render an interactive Swagg
 | `GET` | `/datasets/{id}/matrix` | Paginated expression matrix (feature-major order) |
 | `GET` | `/features/trajectory` | Cross-study trajectory of a feature, normalized to a baseline (see below) |
 | `GET` | `/packs` | Data-type packs switched on |
+| `POST` | `/auth/login` | Log in: returns a bearer token |
+| `GET` | `/auth/me` | The logged-in user and role |
+| `GET`, `POST`, `PATCH` | `/admin/users` | Users (admin, `AUTH_MODE=jwt`) |
 | `GET` | `/manifest/schema` | Study manifest as JSON Schema |
 | `GET` | `/admin/curation` | Curator dashboard — studies + datasets + ontology scores |
 | `PATCH` | `/admin/studies/{id}/ontology` | Update a study's ontology JSONB |
@@ -196,5 +199,5 @@ Each dataset carries a `normalization` object: `baseline`, `scale`, `source`
 the baseline is missing, has no values, or is zero on a linear scale,
 `normalized_value` is `null` and `reason` says why; it is never set to zero.
 
-!!! info "Admin endpoints"
-    Every write (`DELETE /studies/{id}`, `DELETE /datasets/{id}`, `DELETE /measurements/{id}`, `POST /datasets/{id}/new-version`), all `/admin/*` endpoints and `GET /audit-logs` require `Authorization: Bearer <ADMIN_API_KEY>`, where `ADMIN_API_KEY` is set in the API's environment. The API answers `403` when no key is configured, `401` when no token is sent and `403` when the token is wrong. Each write adds an `audit_logs` row naming the user (`admin` for the shared key).
+!!! info "Who may call what"
+    Reads are public. Writes need a login: `POST /auth/login` with `{"username", "password"}` returns a bearer token (`Authorization: Bearer <token>`). The **curator** role (or higher) is needed for `POST /datasets/{id}/new-version`, `PATCH /admin/studies/{id}/ontology`, `GET /admin/curation` and `GET /audit-logs`; the **admin** role for the three `DELETE` endpoints and `/admin/users`. No token: `401`; an expired one: `401`; an invalid one, or too low a role: `403`. `ADMIN_API_KEY` works as an admin token in every mode. Each write adds an `audit_logs` row naming the user. See [Deployment](deployment.md#authentication).

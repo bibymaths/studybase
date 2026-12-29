@@ -24,6 +24,7 @@ from sqlalchemy import (
 )
 from sqlalchemy import false as sa_false
 from sqlalchemy import text as sa_text
+from sqlalchemy import true as sa_true
 from sqlalchemy.orm import relationship
 
 import coltypes
@@ -62,6 +63,24 @@ class AuditLog(Base):
             "operation IN ('INSERT','UPDATE','DELETE')", name="audit_logs_operation_check"
         ),
         Index("idx_audit_logs_table_record", "table_name", "record_id"),
+    )
+
+
+class User(Base):
+    """Someone who can log in (AUTH_MODE=jwt).  Roles: viewer < curator < admin."""
+
+    __tablename__ = "users"
+
+    id = Column(_PK_TYPE, primary_key=True, autoincrement=True)
+    username = Column(Text, nullable=False, unique=True)
+    #: scrypt hash (auth.hash_password); never the password itself.
+    password_hash = Column(Text, nullable=False)
+    role = Column(Text, nullable=False)
+    is_active = Column(Boolean, nullable=False, default=True, server_default=sa_true())
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    __table_args__ = (
+        CheckConstraint("role IN ('viewer','curator','admin')", name="users_role_check"),
     )
 
 

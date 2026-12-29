@@ -31,6 +31,16 @@ Docker Compose are optional.
 
 Licence: MIT ([LICENSE](LICENSE)); see also the [scientific disclaimer](DISCLAIMER.md).
 
+### Its sibling: platform-template
+
+[platform-template](https://github.com/bibymaths/platform-template) is the
+job-runner template on the same stack. Studybase catalogues data; the job
+runner runs analyses. A project can use either, or both side by side (one
+database server, one login with the same `JWT_SECRET`, one S3 bucket with a
+prefix each). The two keep the same conventions (init script, `.env`
+settings, auth modes, CI layout, Python and Node versions, docs layout):
+see [docs/conventions.md](docs/conventions.md).
+
 ## Architecture Overview
 
 ```

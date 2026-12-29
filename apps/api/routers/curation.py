@@ -14,7 +14,7 @@ import audit
 import models
 import schemas
 from database import get_session
-from deps import require_admin_key
+from deps import Principal, require_curator
 
 router = APIRouter()
 
@@ -45,7 +45,7 @@ def _ontology_completeness(ontology: dict | None) -> float:
 
 @router.get("/admin/curation", response_model=dict[str, Any])
 async def get_curation_dashboard(
-    _: None = Depends(require_admin_key),
+    _: Principal = Depends(require_curator),
     session: AsyncSession = Depends(get_session),
 ):
     """Return all ingested studies with per-dataset QA/QC status and ontology
@@ -88,7 +88,7 @@ async def get_curation_dashboard(
 async def update_study_ontology(
     study_id: int,
     body: schemas.OntologyUpdateRequest,
-    user: str = Depends(require_admin_key),
+    user: Principal = Depends(require_curator),
     session: AsyncSession = Depends(get_session),
 ):
     """Replace the ontology JSONB for a study and return the updated record.
@@ -115,7 +115,7 @@ async def update_study_ontology(
         table_name="studies",
         record_id=study.id,
         operation="UPDATE",
-        user_id=user,
+        user_id=user.username,
         old_data=old_state,
         new_data=audit.snapshot(study),
     )

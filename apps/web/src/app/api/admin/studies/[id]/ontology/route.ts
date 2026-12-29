@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 
+import { authHeaders } from '@/server/auth';
+
 /**
  * Proxy: PATCH /api/admin/studies/[id]/ontology → API_INTERNAL_URL/admin/studies/{id}/ontology
  *
@@ -22,10 +24,8 @@ export async function PATCH(
 
   const upstreamHeaders = new Headers();
   upstreamHeaders.set('content-type', 'application/json');
-  const authorization = req.headers.get('authorization');
-  if (authorization) upstreamHeaders.set('authorization', authorization);
-  const cookie = req.headers.get('cookie');
-  if (cookie) upstreamHeaders.set('cookie', cookie);
+  // The caller's Authorization header, else the login session's token.
+  for (const [k, v] of Object.entries(authHeaders(req))) upstreamHeaders.set(k, v);
 
   const res = await fetch(
     `${apiBaseUrl}/admin/studies/${encodeURIComponent(id)}/ontology`,

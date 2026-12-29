@@ -1,4 +1,10 @@
+import { redirect } from 'next/navigation';
+
+import { apiBaseUrl, authHeaders, currentUser, hasRole } from '@/server/auth';
+
 import CurationDashboard from './CurationDashboard';
+
+export const dynamic = 'force-dynamic';
 
 export interface DatasetCurationInfo {
   id: number;
@@ -23,8 +29,10 @@ export interface StudyCurationRow {
 }
 
 async function fetchCurationData(): Promise<StudyCurationRow[]> {
-  const baseUrl = process.env.API_INTERNAL_URL || 'http://localhost:8000';
-  const res = await fetch(`${baseUrl}/admin/curation`, { cache: 'no-store' });
+  const res = await fetch(`${apiBaseUrl()}/admin/curation`, {
+    cache: 'no-store',
+    headers: authHeaders(),
+  });
   if (!res.ok) {
     throw new Error('Failed to load curation data');
   }
@@ -33,6 +41,8 @@ async function fetchCurationData(): Promise<StudyCurationRow[]> {
 }
 
 export default async function CurationPage() {
+  // Curators and admins only; anyone else logs in first.
+  if (!hasRole(await currentUser(), 'curator')) redirect('/login?next=/admin/curation');
   const rows = await fetchCurationData();
 
   return (

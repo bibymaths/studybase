@@ -15,7 +15,7 @@ import audit
 import models
 import schemas
 from database import get_session
-from deps import get_paginated_query, require_admin_key
+from deps import Principal, get_paginated_query, require_admin, require_curator
 
 router = APIRouter()
 
@@ -139,7 +139,7 @@ async def list_dataset_versions(
 @router.post("/datasets/{dataset_id}/new-version", response_model=dict[str, Any])
 async def create_dataset_version(
     dataset_id: int,
-    user: str = Depends(require_admin_key),
+    user: Principal = Depends(require_curator),
     session: AsyncSession = Depends(get_session),
 ):
     """Create a new version of an existing dataset.
@@ -198,7 +198,7 @@ async def create_dataset_version(
             table_name="datasets",
             record_id=current.id,
             operation="UPDATE",
-            user_id=user,
+            user_id=user.username,
             old_data=old_state,
             new_data=audit.snapshot(current),
         )
@@ -207,7 +207,7 @@ async def create_dataset_version(
             table_name="datasets",
             record_id=new_dataset.id,
             operation="INSERT",
-            user_id=user,
+            user_id=user.username,
             new_data=audit.snapshot(new_dataset),
         )
         await session.commit()
@@ -224,7 +224,7 @@ async def create_dataset_version(
 @router.delete("/datasets/{dataset_id}", response_model=dict[str, Any])
 async def delete_dataset(
     dataset_id: int,
-    user: str = Depends(require_admin_key),
+    user: Principal = Depends(require_admin),
     session: AsyncSession = Depends(get_session),
 ):
     """Soft-delete a dataset by setting is_deleted=True."""
@@ -244,7 +244,7 @@ async def delete_dataset(
         table_name="datasets",
         record_id=dataset.id,
         operation="DELETE",
-        user_id=user,
+        user_id=user.username,
         old_data=old_state,
     )
     await session.commit()
