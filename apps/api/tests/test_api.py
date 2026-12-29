@@ -2325,6 +2325,10 @@ async def test_export_dataset_not_found(client: AsyncClient):
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(
+    "rnaseq" not in {p.name for p in __import__("packkit").enabled()},
+    reason="validates an rna_seq manifest: needs the rnaseq pack",
+)
 async def test_export_dataset_returns_zip(client: AsyncClient, db_session: AsyncSession):
     """A valid dataset returns a ZIP file with the expected members."""
     import csv

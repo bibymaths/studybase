@@ -129,11 +129,27 @@ Each entry in the `datasets` array describes one dataset:
 
 #### Modality-specific requirements
 
-| Modality | Required fields |
-|---|---|
-| `rna_seq` | `accessions.geo` or `accessions.sra` in the study block |
-| `ptm` | `accessions.pride` or `accessions.proteome_exchange` in the study block |
-| `time_series` | `time_unit` in the dataset block |
+The modalities, and the rules that come with them, are those of the
+[packs](packs.md) switched on. The core accepts `generic` datasets (features of
+type `custom`) with no further rules. The built-in packs add:
+
+| Pack | Modality | Required fields | Accession keys | Ontology keys |
+|---|---|---|---|---|
+| core | `generic` | none | | `ncbi_taxon_id` (required), `tissue_bto`, `disease_mondo` |
+| `rnaseq` | `rna_seq` | `accessions.geo` or `accessions.sra` in the study block | `geo` (`GSE…`), `sra` (`SRP…`) | |
+| `ptm` | `ptm` | `accessions.pride` or `accessions.proteome_exchange` in the study block | `pride`, `proteome_exchange` (`PXD…`) | `mod_unimod` (list) |
+| `timeseries` | `time_series` | `time_unit` in the dataset block | | |
+
+Other keys in `ontology` and `accessions` are kept as given (they are not
+checked, and not dropped).
+
+#### Checking a manifest before uploading
+
+The manifest is published as JSON Schema: `docs/study_manifest.schema.json`
+covers every available pack, and a running API serves the schema for the packs
+switched on at `GET /manifest/schema`. Any JSON Schema validator can check a
+manifest with it; the cross-field rules above (which accession a modality
+needs) are checked by the API at ingest.
 
 !!! tip
     Validation is enforced by `apps/api/manifest_schema.py`. Run it locally before submitting:
@@ -143,7 +159,7 @@ Each entry in the `datasets` array describes one dataset:
     sys.path.insert(0, 'apps/api')
     from manifest_schema import StudyManifest
     data = json.load(open('my_manifest.json'))
-    StudyManifest(**data)
+    StudyManifest.model_validate(data)
     print('Manifest is valid ✓')
     "
     ```

@@ -13,7 +13,11 @@ features, measurements and files.  A *pack* adds a data type:
 * ``router``: an optional ``module:attribute`` with an ``APIRouter``;
 * ``web_view``: an optional name of a view the web app renders for it;
 * ``seed``: an optional ``module:function`` (``async def seed(session)``)
-  that inserts example data.
+  that inserts example data;
+* manifest rules: ``ontology_fields`` it adds to the manifest's ontology map,
+  ``accession_types`` (repository identifiers and their patterns),
+  ``accession_rules`` (which accessions a modality requires) and
+  ``dataset_rules`` (checks on each dataset of its modalities).
 
 Packs are found in the ``packs`` directory (the built-in ones) and in the
 ``studybase.packs`` entry-point group (installed packages).  ``PACKS`` in
@@ -39,6 +43,40 @@ CORE_FEATURE_TYPES = frozenset({"custom"})
 
 
 @dataclass(frozen=True)
+class OntologyField:
+    """A key of the manifest's ``ontology`` map, checked when present.
+
+    ``kind`` is ``"str"``, ``"int"`` or ``"str_list"``; ``pattern`` applies to
+    strings (each item of a list); ``hint`` describes the format in errors.
+    """
+
+    name: str
+    kind: str = "str"
+    pattern: str | None = None
+    hint: str = ""
+    required: bool = False
+    description: str = ""
+
+
+@dataclass(frozen=True)
+class AccessionType:
+    """A key of the manifest's ``accessions`` map: a repository identifier."""
+
+    name: str
+    pattern: str
+    description: str = ""
+
+
+@dataclass(frozen=True)
+class AccessionRule:
+    """Studies with a dataset of ``modality`` must give one of ``any_of``."""
+
+    modality: str
+    any_of: tuple[str, ...]
+    message: str
+
+
+@dataclass(frozen=True)
 class Modality:
     """A dataset modality and the feature type ingest uses for it by default."""
 
@@ -57,6 +95,11 @@ class Pack:
     web_view: str | None = None
     seed: str | None = None
     description: str = ""
+    ontology_fields: tuple[OntologyField, ...] = ()
+    accession_types: tuple[AccessionType, ...] = ()
+    accession_rules: tuple[AccessionRule, ...] = ()
+    #: Callables ``(dataset_manifest) -> None`` that raise ValueError.
+    dataset_rules: tuple[Any, ...] = ()
 
     def tables(self) -> list[str]:
         """Names of the tables this pack defines (imports its models)."""
@@ -79,6 +122,8 @@ class Pack:
             "tables": self.tables(),
             "router": self.router is not None,
             "web_view": self.web_view,
+            "ontology_fields": [f.name for f in self.ontology_fields],
+            "accession_types": [a.name for a in self.accession_types],
         }
 
 
@@ -90,6 +135,10 @@ def _resolve(ref: str):
     module, _, attr = ref.partition(":")
     obj = importlib.import_module(module)
     return getattr(obj, attr) if attr else obj
+
+
+#: Modality the core always accepts: datasets of ``custom`` features, no rules.
+CORE_MODALITIES = {"generic": Modality(feature_type="custom")}
 
 
 @cache
@@ -133,6 +182,8 @@ def enabled() -> list[Pack]:
 
 
 def default_feature_type(modality: str, packs: list[Pack] | None = None) -> str | None:
+    if modality in CORE_MODALITIES:
+        return CORE_MODALITIES[modality].feature_type
     for pack in enabled() if packs is None else packs:
         if modality in pack.modalities:
             return pack.modalities[modality].feature_type
@@ -140,7 +191,10 @@ def default_feature_type(modality: str, packs: list[Pack] | None = None) -> str 
 
 
 def modalities(packs: list[Pack] | None = None) -> set[str]:
-    return {m for p in (enabled() if packs is None else packs) for m in p.modalities}
+    """The core modality and those of ``packs`` (default: the enabled ones)."""
+    return set(CORE_MODALITIES) | {
+        m for p in (enabled() if packs is None else packs) for m in p.modalities
+    }
 
 
 def feature_types(packs: list[Pack] | None = None) -> set[str]:

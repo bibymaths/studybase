@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from packkit import Modality, Pack
+from packkit import AccessionRule, AccessionType, Modality, Pack
 
 PACK = Pack(
     name="rnaseq",
@@ -13,4 +13,18 @@ PACK = Pack(
     models="packs.rnaseq.models",
     migrations=Path(__file__).parent / "migrations",
     web_view="matrix",
+    accession_types=(
+        AccessionType("geo", r"^GSE\d+$", "NCBI GEO series accession, e.g. GSE12345"),
+        AccessionType("sra", r"^SRP\d+$", "NCBI SRA project accession, e.g. SRP123456"),
+    ),
+    accession_rules=(
+        AccessionRule(
+            modality="rna_seq",
+            any_of=("geo", "sra"),
+            message=(
+                "Studies with rna_seq datasets must provide a GEO (GSE...) "
+                "or SRA (SRP...) accession in 'accessions'"
+            ),
+        ),
+    ),
 )

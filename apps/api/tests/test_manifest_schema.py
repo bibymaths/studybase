@@ -3,6 +3,7 @@
 import pytest
 from pydantic import ValidationError
 
+import packkit
 from manifest_schema import (
     DatasetManifest,
     FileResource,
@@ -10,6 +11,15 @@ from manifest_schema import (
     PublicationMeta,
     RepositoryAccessions,
     StudyManifest,
+)
+
+# These tests cover the rules of the three built-in packs together (rna_seq,
+# ptm and time_series datasets); with any of them switched off they do not
+# apply.  The core manifest is tested in test_manifest_core.py, each pack's
+# rules in packs/<name>/tests.
+pytestmark = pytest.mark.skipif(
+    not {"rnaseq", "ptm", "timeseries"} <= {p.name for p in packkit.enabled()},
+    reason="needs the rnaseq, ptm and timeseries packs",
 )
 
 # ---------------------------------------------------------------------------

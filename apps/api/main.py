@@ -22,6 +22,7 @@ from routers import (
     datasets,
     files,
     health,
+    manifest,
     matrix,
     packs,
     records,
@@ -60,6 +61,7 @@ for _module in (
     curation,
     audit_logs,
     packs,
+    manifest,
 ):
     app.include_router(_module.router)
 

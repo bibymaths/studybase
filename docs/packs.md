@@ -48,6 +48,10 @@ A pack is a Python package with a `PACK` object (`packkit.Pack`):
 | `router` | Optional `"module:attribute"` of a FastAPI `APIRouter` |
 | `web_view` | Optional name of the view the web app shows for its datasets |
 | `seed` | Optional `"module:function"`: `async def seed(session)` inserting example data |
+| `ontology_fields` | `OntologyField`s it adds to the manifest's `ontology` map (name, kind `str`/`int`/`str_list`, pattern, required) |
+| `accession_types` | `AccessionType`s it adds to the manifest's `accessions` map (name and pattern) |
+| `accession_rules` | `AccessionRule`s: a study with a dataset of this modality must give one of these accessions |
+| `dataset_rules` | Callables `(dataset) -> None` that raise `ValueError`, run on every dataset |
 
 Its tests go in `<pack>/tests/`; the core fixtures (`client`, `admin_client`,
 `db_session`) and a `migrate` fixture are available there.
@@ -78,7 +82,7 @@ apps/api/packs/metabolomics/
 ```python
 from pathlib import Path
 
-from packkit import Modality, Pack
+from packkit import AccessionRule, AccessionType, Modality, Pack
 
 PACK = Pack(
     name="metabolomics",
@@ -89,8 +93,25 @@ PACK = Pack(
     models="packs.metabolomics.models",
     migrations=Path(__file__).parent / "migrations",
     router="packs.metabolomics.router:router",
+    # Manifest rules: MetaboLights accessions, required for metabolomics datasets.
+    accession_types=(
+        AccessionType("metabolights", r"^MTBLS\d+$", "MetaboLights study, e.g. MTBLS1"),
+    ),
+    accession_rules=(
+        AccessionRule(
+            modality="metabolomics",
+            any_of=("metabolights",),
+            message="Studies with metabolomics datasets must provide a MetaboLights "
+            "(MTBLS...) accession in 'accessions'",
+        ),
+    ),
 )
 ```
+
+The manifest then accepts `"modality": "metabolomics"` datasets, checks
+`accessions.metabolights`, and `GET /manifest/schema` includes both. After
+adding rules, regenerate the published schema:
+`python scripts/dump_manifest_schema.py`.
 
 ### 2. Tables
 

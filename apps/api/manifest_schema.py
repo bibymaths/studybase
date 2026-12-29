@@ -1,18 +1,30 @@
 """
 Pydantic v2 data contracts for study manifest validation.
 
-A ``study_manifest.json`` file must conform to the ``StudyManifest``
-model defined here before any data can be ingested. All nested models
-enforce strict ontology formatting, cross-validated accession numbers,
-and modality-aware business rules.
+A ``study_manifest.json`` file must conform to ``StudyManifest`` before any
+data can be ingested.  The manifest has a core part (study, datasets, files,
+publication, and open ``ontology`` and ``accessions`` maps) and rules that the
+enabled packs contribute: ontology fields, accession types and patterns,
+which accessions a modality requires, and per-dataset checks (see
+``packkit.Pack``).  Keys a manifest gives beyond the known ones are kept, not
+dropped.
+
+``build(packs)`` makes the models for any set of packs; the module-level
+names (``StudyManifest``, ``DatasetManifest``, ``OntologyTerms``,
+``RepositoryAccessions``) are those for the enabled packs.
+``json_schema()`` publishes the manifest as JSON Schema.
 """
 
 from __future__ import annotations
 
 import re
-from typing import Annotated, Literal
+from dataclasses import dataclass
+from typing import Annotated, Any, ClassVar
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, create_model, model_validator
+
+import packkit
+from packkit import OntologyField
 
 # ---------------------------------------------------------------------------
 # File resources
@@ -30,34 +42,6 @@ class FileResource(BaseModel):
         pattern=r"^[a-fA-F0-9]{32}$",
         description="Optional MD5 hex digest for integrity checking",
     )
-
-
-# ---------------------------------------------------------------------------
-# Dataset manifest
-# ---------------------------------------------------------------------------
-
-
-class DatasetManifest(BaseModel):
-    """Describes a single dataset within the study."""
-
-    name: str
-    description: str | None = None
-    modality: Literal["rna_seq", "ptm", "time_series"]
-    time_unit: str | None = Field(
-        None,
-        description="Required when modality is 'time_series' (e.g. 'hours', 'days')",
-    )
-    matrix_file: str = Field(..., description="Filename of the expression/intensity matrix CSV")
-    sample_metadata_file: str | None = Field(
-        None,
-        description="Optional filename of sample metadata CSV",
-    )
-
-    @model_validator(mode="after")
-    def _require_time_unit_for_time_series(self) -> DatasetManifest:
-        if self.modality == "time_series" and not self.time_unit:
-            raise ValueError("time_unit is required when modality is 'time_series'")
-        return self
 
 
 def _validate_matrix_file_exists(
@@ -98,94 +82,87 @@ class PublicationMeta(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Ontology terms
+# Core ontology fields (every built-in pack uses them)
 # ---------------------------------------------------------------------------
 
-
-class OntologyTerms(BaseModel):
-    """Controlled vocabulary and biological taxonomy for the study."""
-
-    tissue_bto: str | None = Field(
-        None,
+CORE_ONTOLOGY_FIELDS: tuple[OntologyField, ...] = (
+    OntologyField(
+        "tissue_bto",
+        pattern=r"BTO:\d{7}",
+        hint="BTO:XXXXXXX (7 digits)",
         description="BTO tissue term, format BTO:XXXXXXX (7 digits)",
-    )
-    disease_mondo: str | None = Field(
-        None,
+    ),
+    OntologyField(
+        "disease_mondo",
+        pattern=r"MONDO:\d{7}",
+        hint="MONDO:XXXXXXX (7 digits)",
         description="MONDO disease term, format MONDO:XXXXXXX (7 digits)",
-    )
-    ncbi_taxon_id: int = Field(
-        ..., description="NCBI taxonomy integer identifier, e.g. 9606 for human"
-    )
-    mod_unimod: list[str] | None = Field(
-        None,
-        description="List of UniMod modification identifiers for PTM studies",
-    )
-
-    @field_validator("tissue_bto")
-    @classmethod
-    def _validate_bto(cls, v: str | None) -> str | None:
-        if v is not None and not re.fullmatch(r"BTO:\d{7}", v):
-            raise ValueError(f"tissue_bto must match BTO:XXXXXXX (7 digits), got '{v}'")
-        return v
-
-    @field_validator("disease_mondo")
-    @classmethod
-    def _validate_mondo(cls, v: str | None) -> str | None:
-        if v is not None and not re.fullmatch(r"MONDO:\d{7}", v):
-            raise ValueError(f"disease_mondo must match MONDO:XXXXXXX (7 digits), got '{v}'")
-        return v
+    ),
+    OntologyField(
+        "ncbi_taxon_id",
+        kind="int",
+        required=True,
+        description="NCBI taxonomy integer identifier, e.g. 9606 for human",
+    ),
+)
 
 
-# ---------------------------------------------------------------------------
-# Repository accessions
-# ---------------------------------------------------------------------------
+def _pattern_check(field: OntologyField):
+    def check(value):
+        items = value if isinstance(value, list) else [value]
+        for item in items:
+            if item is not None and not re.fullmatch(field.pattern, item):
+                raise ValueError(f"{field.name} must match {field.hint}, got '{item}'")
+        return value
+
+    return check
 
 
-class RepositoryAccessions(BaseModel):
-    """External repository identifiers for the study's raw data."""
-
-    geo: Annotated[str, Field(pattern=r"^GSE\d+$")] | None = Field(
-        None, description="NCBI GEO series accession, e.g. GSE12345"
-    )
-    sra: Annotated[str, Field(pattern=r"^SRP\d+$")] | None = Field(
-        None, description="NCBI SRA project accession, e.g. SRP123456"
-    )
-    pride: Annotated[str, Field(pattern=r"^PXD\d+$")] | None = Field(
-        None, description="PRIDE archive accession, e.g. PXD000001"
-    )
-    proteome_exchange: Annotated[str, Field(pattern=r"^PXD\d+$")] | None = Field(
-        None, description="ProteomeXchange accession, e.g. PXD000001"
-    )
+def _ontology_annotation(field: OntologyField):
+    base: Any = {"str": str, "int": int, "str_list": list[str]}[field.kind]
+    if field.pattern:
+        base = Annotated[base, AfterValidator(_pattern_check(field))]
+    if field.required:
+        return (base, Field(..., description=field.description))
+    return (base | None, Field(None, description=field.description))
 
 
 # ---------------------------------------------------------------------------
-# Top-level study manifest
+# Model bases: the checks; build() adds the fields of the packs given
 # ---------------------------------------------------------------------------
 
 
-class StudyManifest(BaseModel):
+class _DatasetBase(BaseModel):
+    """Describes a single dataset within the study."""
+
+    _modalities: ClassVar[frozenset[str]] = frozenset()
+    _rules: ClassVar[tuple[Any, ...]] = ()
+
+    @model_validator(mode="after")
+    def _check_modality_and_rules(self):
+        allowed = type(self)._modalities
+        if self.modality not in allowed:
+            raise ValueError(
+                f"modality must be one of: {', '.join(sorted(allowed))} "
+                f"(set by the packs switched on); got '{self.modality}'"
+            )
+        for rule in type(self)._rules:
+            rule(self)
+        return self
+
+
+class _StudyBase(BaseModel):
     """
     Root model for a study_manifest.json file.
 
-    Validates all nested sub-models and enforces cross-model business rules
-    such as GEO/SRA requirements for RNA-seq datasets and PRIDE requirements
-    for PTM datasets.
+    Validates all nested sub-models and enforces cross-model rules, such as
+    the accessions each modality requires (contributed by the packs).
     """
 
-    study_name: str
-    description: str | None = None
-    file_resources: list[FileResource] = Field(
-        ..., min_length=1, description="All physical files associated with this study"
-    )
-    datasets: list[DatasetManifest] = Field(
-        ..., min_length=1, description="One or more datasets in the study"
-    )
-    publication: PublicationMeta | None = None
-    ontology: OntologyTerms
-    accessions: RepositoryAccessions | None = None
+    _accession_rules: ClassVar[tuple[packkit.AccessionRule, ...]] = ()
 
     @model_validator(mode="after")
-    def _validate_matrix_files_declared(self) -> StudyManifest:
+    def _validate_matrix_files_declared(self):
         """Every matrix file referenced by a dataset must exist in file_resources."""
         declared = {f.filename for f in self.file_resources}
         for ds in self.datasets:
@@ -193,29 +170,120 @@ class StudyManifest(BaseModel):
         return self
 
     @model_validator(mode="after")
-    def _cross_validate_accessions(self) -> StudyManifest:
-        """
-        Enforce repository accession requirements based on dataset modalities:
-        - rna_seq datasets require at least one of GEO or SRA accession.
-        - ptm datasets require at least one of PRIDE or ProteomeXchange accession.
-        """
+    def _cross_validate_accessions(self):
+        """Each modality present must have one of the accessions its pack requires."""
         modalities = {ds.modality for ds in self.datasets}
         acc = self.accessions
-
-        if "rna_seq" in modalities:
-            has_geo_or_sra = acc is not None and (acc.geo or acc.sra)
-            if not has_geo_or_sra:
-                raise ValueError(
-                    "Studies with rna_seq datasets must provide a GEO (GSE...) "
-                    "or SRA (SRP...) accession in 'accessions'"
-                )
-
-        if "ptm" in modalities:
-            has_pride_or_px = acc is not None and (acc.pride or acc.proteome_exchange)
-            if not has_pride_or_px:
-                raise ValueError(
-                    "Studies with ptm datasets must provide a PRIDE or "
-                    "ProteomeXchange (PXD...) accession in 'accessions'"
-                )
-
+        for rule in type(self)._accession_rules:
+            if rule.modality not in modalities:
+                continue
+            if acc is None or not any(getattr(acc, name, None) for name in rule.any_of):
+                raise ValueError(rule.message)
         return self
+
+
+@dataclass(frozen=True)
+class ManifestModels:
+    StudyManifest: type[BaseModel]
+    DatasetManifest: type[BaseModel]
+    OntologyTerms: type[BaseModel]
+    RepositoryAccessions: type[BaseModel]
+
+
+def build(packs: list[packkit.Pack]) -> ManifestModels:
+    """The manifest models for the core and ``packs``."""
+    open_map = ConfigDict(extra="allow")
+
+    ontology_fields = list(CORE_ONTOLOGY_FIELDS)
+    for pack in packs:
+        ontology_fields += list(pack.ontology_fields)
+    ontology = create_model(
+        "OntologyTerms",
+        __config__=open_map,
+        __doc__="Controlled vocabulary and biological taxonomy for the study.",
+        __module__=__name__,
+        **{f.name: _ontology_annotation(f) for f in ontology_fields},
+    )
+
+    accession_fields: dict[str, Any] = {}
+    for pack in packs:
+        for a in pack.accession_types:
+            accession_fields[a.name] = (
+                Annotated[str, Field(pattern=a.pattern)] | None,
+                Field(None, description=a.description),
+            )
+    accessions = create_model(
+        "RepositoryAccessions",
+        __config__=open_map,
+        __doc__="External repository identifiers for the study's raw data.",
+        __module__=__name__,
+        **accession_fields,
+    )
+
+    dataset = create_model(
+        "DatasetManifest",
+        __base__=_DatasetBase,
+        __module__=__name__,
+        name=(str, ...),
+        description=(str | None, None),
+        modality=(
+            str,
+            Field(
+                ...,
+                description="A modality of the core or of a pack switched on",
+                json_schema_extra={"enum": sorted(packkit.modalities(packs))},
+            ),
+        ),
+        time_unit=(
+            str | None,
+            Field(
+                None, description="Required when modality is 'time_series' (e.g. 'hours', 'days')"
+            ),
+        ),
+        matrix_file=(
+            str,
+            Field(..., description="Filename of the expression/intensity matrix CSV"),
+        ),
+        sample_metadata_file=(
+            str | None,
+            Field(None, description="Optional filename of sample metadata CSV"),
+        ),
+    )
+    dataset._modalities = frozenset(packkit.modalities(packs))
+    dataset._rules = tuple(rule for pack in packs for rule in pack.dataset_rules)
+
+    study = create_model(
+        "StudyManifest",
+        __base__=_StudyBase,
+        __module__=__name__,
+        study_name=(str, ...),
+        description=(str | None, None),
+        file_resources=(
+            list[FileResource],
+            Field(..., min_length=1, description="All physical files associated with this study"),
+        ),
+        datasets=(
+            list[dataset],
+            Field(..., min_length=1, description="One or more datasets in the study"),
+        ),
+        publication=(PublicationMeta | None, None),
+        ontology=(ontology, ...),
+        accessions=(accessions | None, None),
+    )
+    study._accession_rules = tuple(rule for pack in packs for rule in pack.accession_rules)
+    return ManifestModels(study, dataset, ontology, accessions)
+
+
+def json_schema(packs: list[packkit.Pack] | None = None) -> dict[str, Any]:
+    """The manifest as JSON Schema, for the given packs (default: the enabled ones)."""
+    models = build(packkit.enabled() if packs is None else packs)
+    schema = models.StudyManifest.model_json_schema()
+    schema["$schema"] = "https://json-schema.org/draft/2020-12/schema"
+    return schema
+
+
+_enabled = build(packkit.enabled())
+StudyManifest = _enabled.StudyManifest
+DatasetManifest = _enabled.DatasetManifest
+OntologyTerms = _enabled.OntologyTerms
+RepositoryAccessions = _enabled.RepositoryAccessions

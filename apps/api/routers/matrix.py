@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import functools
 import io
 import json
 import re
@@ -19,10 +20,16 @@ from sqlalchemy.orm import selectinload
 
 import manifest_schema
 import models
+import packkit
 import schemas
 from database import get_session
 
 router = APIRouter()
+
+
+@functools.cache
+def _export_manifest_models():
+    return manifest_schema.build(packkit.select("all"))
 
 
 @router.get("/datasets/{dataset_id}/matrix", response_model=schemas.MatrixResponse)
@@ -359,7 +366,9 @@ async def export_dataset(
     # This ensures the exported archive can be re-ingested without modification.
     # A 422 is returned when the study record is missing required metadata.
     try:
-        manifest_schema.StudyManifest.model_validate(manifest_dict)
+        # Check against every installed pack, not only the enabled ones: the data is
+        # in the database, and switching a pack off must not block its export.
+        _export_manifest_models().StudyManifest.model_validate(manifest_dict)
     except ValidationError as exc:
         raise HTTPException(
             status_code=422,
