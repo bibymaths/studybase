@@ -47,7 +47,7 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="Bioinformatics Platform API", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="Studybase API", version="0.1.0", lifespan=lifespan)
 
 for _module in (
     studies,

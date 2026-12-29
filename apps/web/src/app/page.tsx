@@ -27,7 +27,7 @@ export default function HomePage() {
             time-series data
           </h1>
           <p className="mt-6 max-w-2xl mx-auto text-lg text-gray-600 dark:text-gray-300">
-            ChronosPTM is a manifest-driven standardization and normalization layer
+            Studybase is a manifest-driven standardization and normalization layer
             that transforms heterogeneous PTM, RNA-seq, and time-series datasets into
             a unified, analysis-ready schema for computational modeling.
           </p>
@@ -51,7 +51,7 @@ export default function HomePage() {
               </svg>
               Browse Studies
             </Link>
-            <Link href="/about" className="rm-btn" aria-label="Read More about ChronosPTM">
+            <Link href="/about" className="rm-btn" aria-label="Read More about Studybase">
               <span className="rm-btn__label">Read More</span>
             </Link>
           </div>
@@ -112,7 +112,7 @@ export default function HomePage() {
             Project Creator
           </h2>
           <p className="text-gray-500 dark:text-gray-400 mb-10 text-sm">
-            ChronosPTM is developed and maintained by
+            Studybase is developed and maintained by
           </p>
           <CreatorProfile />
         </div>

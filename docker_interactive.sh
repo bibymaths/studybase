@@ -27,7 +27,7 @@ error() { echo -e "${RED}[ERROR]${NC} $*" >&2; }
 COMPOSE_FILE="${COMPOSE_FILE:-infra/docker-compose.yml}"
 DB_SERVICE="${DB_SERVICE:-db}"
 DB_USER="${DB_USER:-postgres}"
-DB_NAME="${DB_NAME:-bioinfo}"
+DB_NAME="${DB_NAME:-studybase_db}"
 
 # ---------------------------------------------------------------------------
 # Argument validation

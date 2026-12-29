@@ -1,4 +1,4 @@
-# Admin Workflow — Bioinformatics Data Platform
+# Admin Workflow — Studybase
 
 > **Audience:** Lead curator / sole maintainer.  
 > **Purpose:** A chronological, day-to-day operational playbook — from the moment the IDE opens to the moment it closes.
@@ -548,5 +548,5 @@ This runs `VACUUM FULL;`, which **acquires an exclusive lock on each table** —
 |----------|---------|-------------|
 | `COMPOSE_FILE` | `infra/docker-compose.yml` | Path to Compose file |
 | `DB_SERVICE` | `db` | Compose service name for PostgreSQL |
-| `DB_NAME` | `bioinfo` | Database name |
+| `DB_NAME` | `studybase_db` | Database name |
 | `DB_USER` | `postgres` | Database user |

@@ -1,11 +1,11 @@
 # Documentation site configuration for Zensical (zensical build --strict).
 
 [project]
-site_name = "BioMedPlatform Docs"
-site_description = "Documentation for BioMedPlatform — a manifest-driven standardization, normalization, and digitization layer for analysis-ready multi-omics time-series data."
-site_url = "https://bibymaths.github.io/platform-dev/"
-repo_name = "bibymaths/platform-dev"
-repo_url = "https://github.com/bibymaths/platform-dev"
+site_name = "Studybase Docs"
+site_description = "Documentation for Studybase — a manifest-driven standardization, normalization, and digitization layer for analysis-ready multi-omics time-series data."
+site_url = "https://bibymaths.github.io/studybase/"
+repo_name = "bibymaths/studybase"
+repo_url = "https://github.com/bibymaths/studybase"
 edit_uri = "edit/main/docs/"
 docs_dir = "docs"
 site_dir = "site"
@@ -83,4 +83,4 @@ footnotes = {}
 
 [[project.extra.social]]
 icon = "fontawesome/brands/github"
-link = "https://github.com/bibymaths/platform-dev"
+link = "https://github.com/bibymaths/studybase"

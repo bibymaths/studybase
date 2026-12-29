@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import type { ColumnDef } from '@tanstack/react-table';
-import { DataTable } from '@bioinfo/ui';
+import { DataTable } from '@studybase/ui';
 
 interface StudyRow {
   id: number;

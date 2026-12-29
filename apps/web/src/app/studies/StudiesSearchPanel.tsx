@@ -178,7 +178,7 @@ function emitTelemetry(
   payload: Record<string, unknown>,
 ) {
   try {
-    window.dispatchEvent(new CustomEvent(`bioinfo:${event}`, { detail: payload }));
+    window.dispatchEvent(new CustomEvent(`studybase:${event}`, { detail: payload }));
   } catch (err) {
     if (process.env.NODE_ENV === 'development') {
       console.warn('Telemetry dispatch failed:', err);

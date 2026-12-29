@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# optimize_db.sh — PostgreSQL VACUUM helper for the Bioinformatics Platform
+# optimize_db.sh — PostgreSQL VACUUM helper for Studybase
 #
 # Usage:
 #   ./optimize_db.sh            # Run VACUUM ANALYZE (no exclusive locks; safe under normal load)
@@ -8,7 +8,7 @@
 # Environment overrides:
 #   COMPOSE_FILE   Path to docker-compose.yml  (default: infra/docker-compose.yml)
 #   DB_SERVICE     Compose service name         (default: db)
-#   DB_NAME        Database name                (default: bioinfo)
+#   DB_NAME        Database name                (default: studybase_db)
 #   DB_USER        Database user                (default: postgres)
 
 set -euo pipefail
@@ -30,7 +30,7 @@ error() { echo -e "${RED}[ERROR]${RESET} $*" >&2; }
 # ---------------------------------------------------------------------------
 COMPOSE_FILE="${COMPOSE_FILE:-infra/docker-compose.yml}"
 DB_SERVICE="${DB_SERVICE:-db}"
-DB_NAME="${DB_NAME:-bioinfo}"
+DB_NAME="${DB_NAME:-studybase_db}"
 DB_USER="${DB_USER:-postgres}"
 DEEP=false
 

@@ -1,4 +1,4 @@
-# BioMedPlatform
+# Studybase
 
 <div align="center">
   <em>Manifest-driven standardization, normalization, and digitization of multi-omics time-series data into analysis-ready datasets.</em>
@@ -6,9 +6,9 @@
 
 ---
 
-## What is BioMedPlatform?
+## What is Studybase?
 
-**BioMedPlatform** is an open standardization, normalization, and digitization layer for multi-omics time-series data. It is built for life-science teams and computational modelers who need to:
+**Studybase** is an open standardization, normalization, and digitization layer for multi-omics time-series data. It is built for life-science teams and computational modelers who need to:
 
 - **Standardize** heterogeneous omics data (RNA-seq, PTM, time-series) through a manifest-driven ingestion pipeline that enforces structural consistency and modality-specific constraints.
 - **Normalize** quantitative values with explicit units and measurement types across datasets, producing a unified feature–sample–measurement schema.
@@ -35,8 +35,8 @@ Secondary capabilities — full-text search, cross-study feature trajectory retr
 ### 1. Clone and configure
 
 ```bash
-git clone https://github.com/bibymaths/platform-dev.git
-cd platform-dev
+git clone https://github.com/bibymaths/studybase.git
+cd studybase
 cp apps/api/.env.example apps/api/.env   # fill in DATABASE_URL, ADMIN_API_KEY, etc.
 ```
 
@@ -61,7 +61,7 @@ Open `http://localhost:8000/docs` for the auto-generated **Swagger UI**, or `htt
 The ingestion script connects **directly to the database** using the `DATABASE_URL` environment variable and expects a path to a directory containing `study_manifest.json`:
 
 ```bash
-export DATABASE_URL="postgresql+asyncpg://user:pass@localhost/biomedplatform"
+export DATABASE_URL="postgresql+asyncpg://user:pass@localhost/studybase_db"
 python apps/api/scripts/ingest_study.py /path/to/study_directory
 ```
 
@@ -88,7 +88,7 @@ For a deeper dive, see the [Platform Architecture](architecture.md) page.
 ## Project Layout
 
 ```
-platform-dev/
+studybase/
 ├── apps/
 │   ├── api/          # FastAPI backend (Python)
 │   │   ├── main.py      # app set-up

@@ -1,5 +1,5 @@
 """
-SQLAlchemy models for the bioinformatics platform.
+SQLAlchemy models for Studybase.
 
 These models are the one source of the schema.  Change them, then add an
 Alembic migration (``alembic revision --autogenerate``) and regenerate

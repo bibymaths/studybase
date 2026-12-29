@@ -1,5 +1,6 @@
 "use client";
 
+import { project } from "@/project.config";
 import Link from "next/link";
 import { useTheme } from "next-themes";
 import { useEffect, useState } from "react";
@@ -20,14 +21,14 @@ export default function Navbar() {
           {/* Logo */}
           <Link href="/" className="flex items-center">
             <span className="text-xl font-bold bg-gradient-to-r from-cyan-400 to-indigo-500 bg-clip-text text-transparent">
-              ChronosPTM
+              Studybase
             </span>
           </Link>
 
           {/* Nav Links + Theme Toggle */}
           <div className="flex items-center gap-6">
             <Link
-              href="https://bibymaths.github.io/platform-dev/"
+              href={project.docsUrl}
               className="text-sm font-medium text-gray-600 dark:text-gray-300 hover:text-indigo-500 dark:hover:text-cyan-400 transition-colors"
             >
               Docs

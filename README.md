@@ -1,17 +1,17 @@
-# Bioinformatics Data Platform
+# Studybase
 
 A production-style scientific data platform for multi-omics research data management, including RNA-seq, PTM/proteomics, and time-series studies.
 
 ## Architecture Overview
 
 ```
-platform-dev/
+studybase/
 ├── apps/
 │   ├── api/          # Python / FastAPI backend
 │   └── web/          # Next.js 14 App Router frontend
 ├── packages/
 │   ├── db/           # schema.sql, generated from the migrations (reference only)
-│   └── ui/           # Shared React component library (@bioinfo/ui)
+│   └── ui/           # Shared React component library (@studybase/ui)
 └── infra/
     └── docker-compose.yml
 ```
@@ -172,7 +172,7 @@ cp .env.example .env  # or export DATABASE_URL directly
 uvicorn main:app --reload
 
 # Seed the database (run once after the database is up):
-DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:5432/bioinfo python seed.py
+DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:5432/studybase_db python seed.py
 ```
 
 ### Run frontend outside Docker
@@ -262,7 +262,7 @@ Override defaults via environment variables:
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `DB_SERVICE` | `db` | Compose service name for PostgreSQL |
-| `DB_NAME` | `bioinfo` | Database name |
+| `DB_NAME` | `studybase_db` | Database name |
 | `DB_USER` | `postgres` | Database user |
 | `BACKUP_DIR` | `backups` | Directory for backup archives |
 
@@ -327,7 +327,7 @@ Override defaults via environment variables:
 |----------|---------|-------------|
 | `COMPOSE_FILE` | `infra/docker-compose.yml` | Path to Compose file |
 | `DB_SERVICE` | `db` | Compose service name for PostgreSQL |
-| `DB_NAME` | `bioinfo` | Database name |
+| `DB_NAME` | `studybase_db` | Database name |
 | `DB_USER` | `postgres` | Database user |
 
 ---
@@ -368,7 +368,7 @@ See `docs/ADMIN_WORKFLOW.md` — Section 6 for detailed usage and scheduling gui
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `DATABASE_URL` | `postgresql+asyncpg://postgres:postgres@localhost:5432/bioinfo` | Async PostgreSQL URL |
+| `DATABASE_URL` | `postgresql+asyncpg://postgres:postgres@localhost:5432/studybase_db` | Async PostgreSQL URL |
 | `STORAGE_DIR` | `./storage` | Local storage path for uploaded and exported files |
 | `S3_ENDPOINT_URL` | — | Optional MinIO/S3 endpoint |
 | `S3_ACCESS_KEY_ID` | — | S3 access key |
@@ -430,7 +430,7 @@ Study manifests (`study_manifest.json`) are validated by `manifest_schema.StudyM
 Ingestion is performed by `apps/api/scripts/ingest_study.py`, which reads `DATABASE_URL` from the environment and expects a study directory containing `study_manifest.json`:
 
 ```bash
-DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:5432/bioinfo \
+DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:5432/studybase_db \
   python apps/api/scripts/ingest_study.py /path/to/study_dir
 ```
 

@@ -1,0 +1,20 @@
+# Template variables: the values scripts/init_project.py replaces.
+[project]
+name = "Studybase"
+slug = "studybase"
+python_package = "studybase-api"
+npm_scope = "@studybase"
+database_name = "studybase_db"
+author = "Abhinav Mishra"
+licence_holder = "Abhinav Mishra"
+repository = "bibymaths/studybase"
+docs_url = "https://bibymaths.github.io/studybase/"
+packs = "all"
+
+[template]
+# Removed after initialisation (unless --keep-template).
+remove = [
+    "scripts/init_project.py",
+    "scripts/tests/test_init_project.py",
+    "release_notes/v1.0.0.md",
+]

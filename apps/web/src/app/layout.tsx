@@ -4,8 +4,8 @@ import Providers from './providers';
 import Navbar from '@/components/layout/Navbar';
 
 export const metadata = {
-  title: 'ChronosPTM',
-  description: 'High-performance bioinformatics platform for time-series and multi-omics data',
+  title: 'Studybase',
+  description: 'Studybase: a data catalogue for multi-omics studies',
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

@@ -2,7 +2,7 @@
 const nextConfig = {
   reactStrictMode: true,
   swcMinify: true,
-  transpilePackages: ['@bioinfo/ui'],
+  transpilePackages: ['@studybase/ui'],
 };
 
 module.exports = nextConfig;

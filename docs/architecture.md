@@ -1,6 +1,6 @@
 # Platform Architecture
 
-This page describes the high-level design of BioMedPlatform, including its service boundaries, database schema design, and key architectural decisions.
+This page describes the high-level design of Studybase, including its service boundaries, database schema design, and key architectural decisions.
 
 ---
 

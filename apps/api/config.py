@@ -1,5 +1,5 @@
 """
-Configuration module for the bioinformatics API.
+Configuration module for the Studybase API.
 
 This module centralises environment variables and default settings used
 throughout the application. Database credentials, object storage
