@@ -14,11 +14,17 @@ export function apiBaseUrl(): string {
   return process.env.API_INTERNAL_URL || 'http://localhost:8000';
 }
 
-/** Authorization for an upstream API call: the caller's header, else the session cookie. */
-export function authHeaders(req?: NextRequest): Record<string, string> {
-  const header = req?.headers.get('authorization');
+/** Authorization for an upstream call from a route handler: the caller's header, else the session cookie. */
+export function authHeaders(req: NextRequest): Record<string, string> {
+  const header = req.headers.get('authorization');
   if (header) return { authorization: header };
-  const token = req ? req.cookies.get(TOKEN_COOKIE)?.value : cookies().get(TOKEN_COOKIE)?.value;
+  const token = req.cookies.get(TOKEN_COOKIE)?.value;
+  return token ? { authorization: `Bearer ${token}` } : {};
+}
+
+/** Authorization for an upstream call from a server component: the session cookie. */
+export async function serverAuthHeaders(): Promise<Record<string, string>> {
+  const token = (await cookies()).get(TOKEN_COOKIE)?.value;
   return token ? { authorization: `Bearer ${token}` } : {};
 }
 
@@ -37,7 +43,7 @@ export function hasRole(user: SessionUser | null, role: keyof typeof RANK): bool
 /** The logged-in user (for server components), or null. */
 export async function currentUser(): Promise<SessionUser | null> {
   const res = await fetch(`${apiBaseUrl()}/auth/me`, {
-    headers: authHeaders(),
+    headers: await serverAuthHeaders(),
     cache: 'no-store',
   }).catch(() => null);
   if (!res || !res.ok) return null;

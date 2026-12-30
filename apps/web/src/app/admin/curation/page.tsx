@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation';
 
-import { apiBaseUrl, authHeaders, currentUser, hasRole } from '@/server/auth';
+import { apiBaseUrl, currentUser, hasRole, serverAuthHeaders } from '@/server/auth';
 
 import CurationDashboard from './CurationDashboard';
 
@@ -31,7 +31,7 @@ export interface StudyCurationRow {
 async function fetchCurationData(): Promise<StudyCurationRow[]> {
   const res = await fetch(`${apiBaseUrl()}/admin/curation`, {
     cache: 'no-store',
-    headers: authHeaders(),
+    headers: await serverAuthHeaders(),
   });
   if (!res.ok) {
     throw new Error('Failed to load curation data');

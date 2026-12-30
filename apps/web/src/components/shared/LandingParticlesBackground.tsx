@@ -1,54 +1,27 @@
 "use client";
 
-import { useEffect, useState, useMemo } from "react";
-import Particles, { initParticlesEngine } from "@tsparticles/react";
+import { useMemo } from "react";
+import Particles, { ParticlesProvider, useParticlesProvider } from "@tsparticles/react";
 import { loadSlim } from "@tsparticles/slim";
 import { useTheme } from "next-themes";
 import type { ISourceOptions } from "@tsparticles/engine";
 
-// Module-level guards so the engine is initialised exactly once across all
-// mounts (including React Strict Mode's double-mount in development).
-// _engineInitPromise is set immediately before the async call so that any
-// concurrent mount (e.g. the second Strict Mode mount) awaits the same promise
-// rather than calling initParticlesEngine a second time.
-let _engineReady = false;
-let _engineInitPromise: Promise<void> | null = null;
+/** Loads the particle plugins (tsParticles slim bundle) once, for the provider. */
+async function loadPlugins(engine: Parameters<typeof loadSlim>[0]) {
+  await loadSlim(engine);
+}
 
 export function LandingParticlesBackground() {
-  const [engineReady, setEngineReady] = useState(_engineReady);
+  return (
+    <ParticlesProvider init={loadPlugins}>
+      <ThemedParticles />
+    </ParticlesProvider>
+  );
+}
+
+function ThemedParticles() {
+  const { loaded } = useParticlesProvider();
   const { resolvedTheme } = useTheme();
-
-  useEffect(() => {
-    // Already done — just sync local state in case this instance mounted after
-    // a sibling already completed initialisation.
-    if (_engineReady) {
-      setEngineReady(true);
-      return;
-    }
-
-    let cancelled = false;
-
-    if (!_engineInitPromise) {
-      _engineInitPromise = initParticlesEngine(async (engine) => {
-        await loadSlim(engine);
-      });
-    }
-
-    _engineInitPromise
-      .then(() => {
-        if (cancelled) return;
-        _engineReady = true;
-        setEngineReady(true);
-      })
-      .catch((error) => {
-        // Prevent unhandled promise rejections if the engine fails to load.
-        console.error("Failed to initialise particles engine:", error);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   const isDark = resolvedTheme === "dark";
 
@@ -106,7 +79,7 @@ export function LandingParticlesBackground() {
     [isDark]
   );
 
-  if (!engineReady) return null;
+  if (!loaded) return null;
 
   return (
     <Particles

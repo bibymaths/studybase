@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import Link from 'next/link';
 
 // ---------------------------------------------------------------------------
@@ -222,7 +222,7 @@ export default function DiscoveryEngine() {
     queryFn: () => fetch(searchUrl).then((r) => r.json()),
     enabled: shouldSearch,
     staleTime: 30_000,
-    keepPreviousData: true,
+    placeholderData: keepPreviousData,
   });
 
   const results = searchData?.data ?? [];

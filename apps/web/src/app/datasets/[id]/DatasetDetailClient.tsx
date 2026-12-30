@@ -5,8 +5,7 @@ import TrajectoryGrid from './TrajectoryGrid';
 import DatasetDistributionView from './DatasetDistributionView';
 import BackButton from '@/components/ui/BackButton';
 
-import { DataTable, RecordTabs, MatrixView } from '@studybase/ui';
-import type { ColumnDef } from '@tanstack/react-table';
+import { DataTable, RecordTabs, MatrixView, type DataTableColumn } from '@studybase/ui';
 
 interface SampleRow {
   id: number;
@@ -29,7 +28,7 @@ export default function DatasetDetailClient({
   samples: SampleRow[];
   features: FeatureRow[];
 }) {
-  const sampleColumns: ColumnDef<SampleRow>[] = [
+  const sampleColumns: DataTableColumn<SampleRow>[] = [
     {
       accessorKey: 'name',
       header: 'Sample Name',
@@ -38,7 +37,7 @@ export default function DatasetDetailClient({
     { accessorKey: 'sample_type', header: 'Type' },
   ];
 
-  const featureColumns: ColumnDef<FeatureRow>[] = [
+  const featureColumns: DataTableColumn<FeatureRow>[] = [
     {
       accessorKey: 'name',
       header: 'Feature Name',

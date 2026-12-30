@@ -406,7 +406,7 @@ export default function TrajectoryGrid({
                         borderRadius: '6px',
                         padding: '4px 8px',
                       }}
-                      formatter={(v: unknown, name: string) => [
+                      formatter={(v, name) => [
                         typeof v === 'number' ? v.toFixed(4) : '–',
                         name,
                       ]}

@@ -12,9 +12,9 @@ import { authHeaders } from '@/server/auth';
  */
 export async function POST(
   req: NextRequest,
-  { params }: { params: { id: string } },
+  { params }: { params: Promise<{ id: string }> },
 ) {
-  const { id } = params;
+  const { id } = await params;
   if (!/^\d+$/.test(id)) {
     return NextResponse.json({ error: 'Invalid dataset id' }, { status: 400 });
   }

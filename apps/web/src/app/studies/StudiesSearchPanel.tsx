@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useMemo, useCallback, useRef, useEffect, Suspense } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import { useRouter, useSearchParams, usePathname } from 'next/navigation';
 import Link from 'next/link';
 import styles from './StudiesSearchPanel.module.css';
@@ -695,7 +695,7 @@ function StudiesSearchPanelInner() {
     },
     enabled: hasQuery,
     staleTime: 30_000,
-    keepPreviousData: true,
+    placeholderData: keepPreviousData,
   });
 
   const allStudies = searchData?.data ?? [];
@@ -1277,8 +1277,8 @@ function StudiesSearchPanelInner() {
                               radius={[4, 4, 0, 0]}
                               maxBarSize={48}
                               style={{ cursor: 'pointer' }}
-                              onClick={(d: { name: string }) =>
-                                toggleFilter({ key: 'modality', value: d.name, label: 'Modality' })
+                              onClick={(bar) =>
+                                toggleFilter({ key: 'modality', value: String(bar.payload?.name), label: 'Modality' })
                               }
                             >
                               {modalityCounts.map((entry) => (
@@ -1407,8 +1407,8 @@ function StudiesSearchPanelInner() {
                                 radius={[4, 4, 0, 0]}
                                 maxBarSize={48}
                                 style={{ cursor: 'pointer' }}
-                                onClick={(d: { name: string }) =>
-                                  toggleFilter({ key: 'tissue', value: d.name, label: 'Tissue' })
+                                onClick={(bar) =>
+                                  toggleFilter({ key: 'tissue', value: String(bar.payload?.name), label: 'Tissue' })
                                 }
                               >
                                 {tissueCounts.map((entry) => (
@@ -1492,10 +1492,10 @@ function StudiesSearchPanelInner() {
                                 radius={[4, 4, 0, 0]}
                                 maxBarSize={48}
                                 style={{ cursor: 'pointer' }}
-                                onClick={(d: { name: string }) =>
+                                onClick={(bar) =>
                                   toggleFilter({
                                     key: secondFacet.key,
-                                    value: d.name,
+                                    value: String(bar.payload?.name),
                                     label: secondFacet.label,
                                   })
                                 }

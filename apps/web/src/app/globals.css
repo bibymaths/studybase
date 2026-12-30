@@ -1,6 +1,8 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
+/* The theme, content paths and colours stay in tailwind.config.js. */
+@config "../../tailwind.config.js";
+/* Dark mode follows the "dark" class (next-themes), as before. */
+@custom-variant dark (&:where(.dark, .dark *));
 
 /* Custom global styles */
 body {

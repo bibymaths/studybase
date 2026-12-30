@@ -24,13 +24,14 @@ async function fetchDatasets(studyId: string): Promise<DatasetRow[]> {
 export default async function StudyDetail({
   params,
 }: {
-  params: { id: string };
+  params: Promise<{ id: string }>;
 }) {
-  const datasets = await fetchDatasets(params.id);
+  const { id } = await params;
+  const datasets = await fetchDatasets(id);
 
   return (
     <div className="p-6 space-y-6">
-      <h1 className="text-2xl font-semibold text-gray-800">Study {params.id}</h1>
+      <h1 className="text-2xl font-semibold text-gray-800">Study {id}</h1>
       <h2 className="text-xl font-semibold text-gray-700">Datasets</h2>
       <StudyDatasetsTable datasets={datasets} />
     </div>
