@@ -1,0 +1,52 @@
+/* Palette: deep teal with an amber accent, in light and dark schemes. */
+:root,
+[data-md-color-scheme="default"] {
+  --md-primary-fg-color: #0f766e;
+  --md-primary-fg-color--light: #14b8a6;
+  --md-primary-fg-color--dark: #0f5f63;
+  --md-accent-fg-color: #d97706;
+  --md-accent-fg-color--transparent: rgba(217, 119, 6, 0.1);
+  --md-typeset-a-color: #0f766e;
+}
+
+[data-md-color-scheme="slate"] {
+  --md-primary-fg-color: #115e59;
+  --md-primary-fg-color--light: #2dd4bf;
+  --md-primary-fg-color--dark: #134e4a;
+  --md-accent-fg-color: #fbbf24;
+  --md-accent-fg-color--transparent: rgba(251, 191, 36, 0.1);
+  --md-typeset-a-color: #5eead4;
+  --md-default-bg-color: #0f1517;
+}
+
+/* Landing page */
+.sb-hero {
+  text-align: center;
+  padding: 1.5rem 0 0.5rem;
+}
+.sb-hero img {
+  width: 88px;
+  height: 88px;
+}
+.sb-hero h1 {
+  margin: 0.6rem 0 0.2rem;
+  font-weight: 700;
+}
+.sb-hero p {
+  font-size: 0.95rem;
+  opacity: 0.85;
+  max-width: 38rem;
+  margin: 0 auto 1rem;
+}
+.md-typeset .sb-hero .md-button {
+  margin: 0.25rem;
+}
+.md-typeset .grid.cards > ul > li {
+  border-radius: 0.6rem;
+}
+.md-typeset .grid.cards .lg {
+  color: var(--md-primary-fg-color);
+}
+[data-md-color-scheme="slate"] .md-typeset .grid.cards .lg {
+  color: var(--md-accent-fg-color);
+}

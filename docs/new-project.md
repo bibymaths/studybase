@@ -30,6 +30,14 @@ Then, by hand:
 - add your photo and links to `apps/web/src/project.config.ts`, if you want
   them on the About page.
 
+Protect the default branch with the template's rulesets (pull requests, CI
+must pass, no force pushes; see `.github/rulesets/README.md`):
+
+```bash
+gh api -X POST repos/acme/acme-omics/rulesets --input .github/rulesets/main.json
+gh api -X POST repos/acme/acme-omics/rulesets --input .github/rulesets/release-tags.json
+```
+
 ## 3. Configure
 
 ```bash

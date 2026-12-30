@@ -1,120 +1,103 @@
+---
+hide:
+  - navigation
+  - toc
+---
+
+<div class="sb-hero" markdown>
+
+![Logo](assets/images/logo.svg)
+
 # Studybase
 
-<div align="center">
-  <em>Manifest-driven standardization, normalization, and digitization of multi-omics time-series data into analysis-ready datasets.</em>
+A data-catalogue template that standardises multi-omics studies into
+analysis-ready datasets: validated manifests, data-type packs, quality
+control, curation, search and export. It runs on SQLite with local files,
+with no Docker or root needed, and moves to PostgreSQL and S3 when you're ready.
+
+[Start a new project](new-project.md){ .md-button .md-button--primary }
+[See it on GitHub](https://github.com/bibymaths/studybase){ .md-button }
+
 </div>
 
----
+<div class="grid cards" markdown>
 
-## What is Studybase?
+-   :material-rocket-launch:{ .lg .middle } **Start a new project**
 
-**Studybase** is an open standardization, normalization, and digitization layer for multi-omics time-series data. It is built for life-science teams and computational modelers who need to:
+    ---
 
-- **Standardize** heterogeneous omics data (RNA-seq, PTM, time-series) through a manifest-driven ingestion pipeline that enforces structural consistency and modality-specific constraints.
-- **Normalize** quantitative values with explicit units and measurement types across datasets, producing a unified feature–sample–measurement schema.
-- **Integrate** ontology-controlled metadata (organism, disease, tissue, cell type) into every study record, ensuring machine-readable biological context.
+    From the template to a running catalogue with a first study, in nine steps.
 
-The output is a set of **analysis-ready datasets** suitable for direct consumption by ODE/PDE solvers, machine-learning and deep-learning pipelines, and statistical frameworks — without ad-hoc reformatting.
+    [:octicons-arrow-right-24: New project](new-project.md)
 
-### Core Capabilities
+-   :material-server:{ .lg .middle } **Deploy**
 
-| Capability | Details |
-|---|---|
-| 📐 **Manifest-driven ingestion** | Every dataset is validated against a Pydantic schema (`study_manifest.json`) that enforces modality-specific fields, accession requirements, and feature type coherence before any database write. |
-| 🧬 **Unified multi-omics schema** | RNA-seq, PTM, and time-series data share a single feature–sample–measurement relational model, enabling cross-modality integration for modeling tasks. |
-| 🏷️ **Ontology-integrated metadata** | Structured JSONB ontology annotations (NCBI Taxonomy, disease, tissue, cell type) with completeness scoring and post-ingest curation. |
-| 📈 **Time-series as first-class modality** | Explicit temporal metadata (timepoints, time units, ordered labels) supports trajectory-based analysis and modeling without reconstructing temporal structure from unstructured annotations. |
-| 🔬 **Provenance and versioning** | Every dataset version is tracked with `version`, `version_tag`, `is_archived`, and `previous_version_id` fields. Audit logs capture every INSERT, UPDATE, and soft-DELETE. |
+    ---
 
-Secondary capabilities — full-text search, cross-study feature trajectory retrieval, browser-based matrix visualization, and a REST API — are built on top of this standardized data layer.
+    SQLite or PostgreSQL, local files or S3, with Docker or without, plus logins and roles.
 
----
+    [:octicons-arrow-right-24: Deployment](deployment.md)
 
-## Quick Start
+-   :material-puzzle:{ .lg .middle } **Packs**
 
-### 1. Clone and configure
+    ---
+
+    Eleven built-in data types, from RNA-seq to microbiome, and a guide to writing your own.
+
+    [:octicons-arrow-right-24: Packs](packs.md)
+
+-   :material-file-upload:{ .lg .middle } **Ingest data**
+
+    ---
+
+    One manifest per study, checked against a published JSON Schema before anything is stored.
+
+    [:octicons-arrow-right-24: Data ingestion](data-ingestion.md)
+
+-   :material-api:{ .lg .middle } **API**
+
+    ---
+
+    Studies, datasets, matrices, ranked search, trajectories, curation and the audit log.
+
+    [:octicons-arrow-right-24: API reference](api-reference.md)
+
+-   :material-source-branch:{ .lg .middle } **Contribute**
+
+    ---
+
+    How the code is laid out, how to work on it, and the conventions it shares with its sibling template.
+
+    [:octicons-arrow-right-24: Development](development.md)
+
+</div>
+
+## What you get
+
+- **Studies → datasets → samples, features and measurements**, with timepoints,
+  files, provenance, annotations and dataset versions.
+- **Manifests checked at ingest:** ontology terms, repository accessions and
+  each pack's rules. Nothing is dropped or changed: a missing value stays missing.
+- **Data-type packs:** RNA-seq, PTM, time series, proteomics, metabolomics,
+  lipidomics, single-cell RNA-seq, variants, epigenomics, DNA methylation and
+  microbiome. Switch on all of them, a few, or none.
+- **Quality control and curation:** missing-value checks with a threshold you
+  set, ontology completeness, and a curator dashboard.
+- **Logins and roles** (viewer, curator, admin), with every change recorded
+  in the audit log.
+- **Ranked search, export and trajectories** that say how they normalised.
+
+## Quick start (no Docker)
 
 ```bash
-git clone https://github.com/bibymaths/studybase.git
-cd studybase
-cp infra/.env.example infra/.env   # optional: DATABASE_URL, ADMIN_API_KEY, PACKS, ...
+cd apps/api && uv sync && uv run uvicorn main:app    # API at http://localhost:8000
+npm ci && npm run dev                                # web at http://localhost:3000 (run from the repository root)
 ```
 
-### 2. Start the full stack
+Then follow [Start a new project](new-project.md).
 
-```bash
-docker compose -f infra/docker-compose.yml up --build
-```
+## Sibling template
 
-This starts:
-
-- **PostgreSQL** — schema applied by the API's migrations at start-up
-- **FastAPI** — available at `http://localhost:8000`
-- **Next.js** — available at `http://localhost:3000`
-
-### 3. Explore the interactive API docs
-
-Open `http://localhost:8000/docs` for the auto-generated **Swagger UI**, or `http://localhost:8000/redoc` for **ReDoc**.
-
-### 4. Ingest your first study
-
-The ingestion script connects **directly to the database** using the `DATABASE_URL` environment variable and expects a path to a directory containing `study_manifest.json`:
-
-```bash
-export DATABASE_URL="postgresql+asyncpg://user:pass@localhost/studybase_db"
-python apps/api/scripts/ingest_study.py /path/to/study_directory
-```
-
-See the [Data Ingestion Guide](data-ingestion.md) for the full manifest format and validation rules.
-
----
-
-## Architecture Overview
-
-```mermaid
-graph TD
-    A[Next.js Frontend<br/>apps/web] -->|REST / Proxy| B[FastAPI Backend<br/>apps/api]
-    B --> C[(PostgreSQL<br/>packages/db)]
-    B --> D[Admin / Curation<br/>endpoints]
-    D --> C
-    E[ingest_study.py] -->|Direct DB write| C
-    B --> F[GitHub Pages<br/>docs site]
-```
-
-For a deeper dive, see the [Platform Architecture](architecture.md) page.
-
----
-
-## Project Layout
-
-```
-studybase/
-├── apps/
-│   ├── api/          # FastAPI backend (Python)
-│   │   ├── main.py      # app set-up
-│   │   ├── routers/     # endpoints, one module per area
-│   │   ├── deps.py      # pagination, admin check
-│   │   ├── models.py    # SQLAlchemy ORM models
-│   │   ├── schemas.py   # Pydantic response/request schemas
-│   │   └── scripts/     # CLI ingestion helpers
-│   └── web/          # Next.js frontend (TypeScript)
-├── packages/
-│   ├── db/           # schema.sql (generated from the migrations)
-│   └── ui/           # Shared React component library
-├── infra/
-│   └── docker-compose.yml
-└── docs/             # This documentation site (Zensical)
-```
-
----
-
-## Contributing
-
-Pull requests are welcome! Please open an issue first to discuss significant changes.
-
-!!! tip "Developer setup"
-    Install the docs dependencies and preview the site locally with:
-    ```bash
-    pip install -r requirements-docs.txt -e apps/api
-    zensical serve
-    ```
+[platform-template](https://github.com/bibymaths/platform-template) is the job
+runner on the same stack. Use either template, or both side by side; they
+share the conventions listed in [Conventions](conventions.md).

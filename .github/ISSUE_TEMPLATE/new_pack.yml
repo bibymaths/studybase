@@ -1,0 +1,26 @@
+name: New data-type pack
+description: Propose a pack for another kind of data (see docs/packs.md).
+labels: [pack]
+body:
+  - type: input
+    id: modality
+    attributes:
+      label: Modality and feature types
+      description: e.g. modality "glycomics", feature type "glycan".
+    validations:
+      required: true
+  - type: textarea
+    id: tables
+    attributes:
+      label: Tables
+      description: What each feature (or sample) needs beyond the core tables.
+  - type: textarea
+    id: rules
+    attributes:
+      label: Manifest rules
+      description: Ontology fields, accession repositories and patterns, which accession is required.
+  - type: textarea
+    id: values
+    attributes:
+      label: Value types
+      description: Measurement types and their scale (linear or log).
