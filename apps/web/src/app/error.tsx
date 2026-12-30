@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect } from 'react';
 import ErrorDinoGame from '@/components/ui/ErrorDinoGame';
 
@@ -50,12 +51,12 @@ export default function GlobalError({ error, reset }: ErrorPageProps) {
           >
             Try again
           </button>
-          <a
+          <Link
             href="/"
             className="rounded-lg border border-gray-300 dark:border-gray-600 px-5 py-2.5 text-sm font-semibold text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
           >
             Go home
-          </a>
+          </Link>
         </div>
 
         {/* ── Optional dino mini-game ──────────────────────────────────── */}

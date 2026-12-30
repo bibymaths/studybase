@@ -4,6 +4,8 @@ import dynamic from 'next/dynamic';
 import { useEffect, useMemo, useState } from 'react';
 
 // Plotly requires a browser environment; use dynamic import to skip SSR.
+import type { Data, Layout } from 'plotly.js';
+
 const Plot = dynamic(() => import('react-plotly.js'), { ssr: false });
 
 // ── API types ──────────────────────────────────────────────────────────────────
@@ -200,7 +202,7 @@ export default function DatasetDistributionView({
 
   // ── Build Plotly traces ─────────────────────────────────────────────────────
 
-  const traces = useMemo((): Plotly.Data[] => {
+  const traces = useMemo((): Data[] => {
     if (!matrixData || perSample.length === 0) return [];
 
     const { samples: matSamples } = matrixData;
@@ -255,7 +257,7 @@ export default function DatasetDistributionView({
 
   // ── Plotly layout ───────────────────────────────────────────────────────────
 
-  const layout = useMemo((): Partial<Plotly.Layout> => {
+  const layout = useMemo((): Partial<Layout> => {
     const nFeatures = matrixData?.features.length ?? 0;
     const totalFeatures = matrixData?.pagination.total_features ?? 0;
     const subtitle =

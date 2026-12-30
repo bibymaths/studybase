@@ -1,8 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import type { ColumnDef } from '@tanstack/react-table';
-import { DataTable } from '@studybase/ui';
+import { DataTable, type DataTableColumn } from '@studybase/ui';
 
 interface StudyRow {
   id: number;
@@ -11,7 +10,7 @@ interface StudyRow {
 }
 
 export default function StudiesTable({ studies }: { studies: StudyRow[] }) {
-  const columns: ColumnDef<StudyRow>[] = [
+  const columns: DataTableColumn<StudyRow>[] = [
     {
       accessorKey: 'name',
       header: 'Study Name',

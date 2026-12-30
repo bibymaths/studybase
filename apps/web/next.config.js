@@ -22,7 +22,6 @@ loadInfraEnv();
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
-  swcMinify: true,
   transpilePackages: ['@studybase/ui'],
   env: {
     // Public to the browser: the project name shown in the app.

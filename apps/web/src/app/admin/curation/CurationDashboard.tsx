@@ -3,14 +3,20 @@
 import { useState, Fragment } from 'react';
 import Link from 'next/link';
 import {
-  useReactTable,
-  getCoreRowModel,
-  getExpandedRowModel,
+  createExpandedRowModel,
   flexRender,
-  ColumnDef,
-  ExpandedState,
-  Row,
+  rowExpandingFeature,
+  tableFeatures,
+  useTable,
+  type ColumnDef,
+  type ExpandedState,
 } from '@tanstack/react-table';
+
+/** Table features of the curation table: the core and expandable rows. */
+const curationFeatures = tableFeatures({
+  rowExpandingFeature,
+  expandedRowModel: createExpandedRowModel(),
+});
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import type { DatasetCurationInfo, StudyCurationRow } from './page';
 
@@ -479,7 +485,7 @@ export default function CurationDashboard({
   });
 
   // TanStack Table columns
-  const columns: ColumnDef<StudyCurationRow>[] = [
+  const columns: ColumnDef<typeof curationFeatures, StudyCurationRow>[] = [
     {
       id: 'expander',
       header: () => null,
@@ -493,7 +499,6 @@ export default function CurationDashboard({
           {row.getIsExpanded() ? '▾' : '▸'}
         </button>
       ),
-      size: 32,
     },
     {
       accessorKey: 'name',
@@ -579,14 +584,13 @@ export default function CurationDashboard({
     },
   ];
 
-  const table = useReactTable({
+  const table = useTable({
+    features: curationFeatures,
     data: rows,
     columns,
     state: { expanded },
     onExpandedChange: setExpanded,
     getRowCanExpand: () => true,
-    getCoreRowModel: getCoreRowModel(),
-    getExpandedRowModel: getExpandedRowModel(),
     getRowId: (row) => String(row.id),
   });
 
@@ -631,7 +635,7 @@ export default function CurationDashboard({
             table.getRowModel().rows.map((row) => (
               <Fragment key={row.id}>
                 <tr key={row.id} className="hover:bg-gray-50">
-                  {row.getVisibleCells().map((cell) => (
+                  {row.getAllCells().map((cell) => (
                     <td
                       key={cell.id}
                       className="px-4 py-3 text-sm text-gray-700"

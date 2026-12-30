@@ -43,16 +43,17 @@ async function fetchFeatures(datasetId: string): Promise<FeatureRow[]> {
 export default async function DatasetDetail({
   params,
 }: {
-  params: { id: string };
+  params: Promise<{ id: string }>;
 }) {
+  const { id } = await params;
   const [samples, features] = await Promise.all([
-    fetchSamples(params.id),
-    fetchFeatures(params.id),
+    fetchSamples(id),
+    fetchFeatures(id),
   ]);
 
   return (
     <DatasetDetailClient
-      datasetId={params.id}
+      datasetId={id}
       samples={samples}
       features={features}
     />

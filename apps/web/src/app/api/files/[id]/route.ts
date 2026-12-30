@@ -9,9 +9,10 @@ const API_INTERNAL_URL =
  */
 export async function GET(
   _req: NextRequest,
-  { params }: { params: { id: string } },
+  { params }: { params: Promise<{ id: string }> },
 ) {
-  const res = await fetch(`${API_INTERNAL_URL}/files/${params.id}`, {
+  const { id } = await params;
+  const res = await fetch(`${API_INTERNAL_URL}/files/${id}`, {
     cache: 'no-store',
   });
 

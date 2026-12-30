@@ -14,5 +14,8 @@
     "build": "npm run build -w apps/web",
     "lint": "npm run lint -w apps/web",
     "typecheck": "npm run typecheck -w apps/web"
+  },
+  "overrides": {
+    "react-is": "19.3.1"
   }
 }

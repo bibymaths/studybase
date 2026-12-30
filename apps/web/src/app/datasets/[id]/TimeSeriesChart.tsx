@@ -428,10 +428,10 @@ export default function TimeSeriesChart({ datasetId }: TimeSeriesChartProps) {
                   boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)',
                   padding: '8px 12px',
                 }}
-                formatter={(value: unknown, name: string) => {
+                formatter={(value, name) => {
                   const displayValue =
                     typeof value === 'number' ? value.toFixed(4) : '–';
-                  return [displayValue, name];
+                  return [displayValue, String(name)];
                 }}
               />
 
