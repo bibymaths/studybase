@@ -59,6 +59,8 @@ FILES = {
         "  # <<< template-only\n"
     ),
     "TEMPLATE_ONLY.md": "only in the template\n",
+    ".github/CODEOWNERS": "* @bibymaths\n",
+    "CODE_OF_CONDUCT.md": "Contact the maintainers (@bibymaths) in private.\n",
 }
 
 
@@ -213,3 +215,9 @@ def test_invalid_values_are_refused(repo, bad):
     proc = run(repo, "--name", "Acme", *bad)
     assert proc.returncode != 0
     assert _git(repo, "status", "--porcelain") == ""
+
+
+def test_owner_handle_follows_the_repository(repo):
+    assert run(repo, *ARGS).returncode == 0
+    assert read(repo, ".github/CODEOWNERS") == "* @acme\n"
+    assert "(@acme)" in read(repo, "CODE_OF_CONDUCT.md")

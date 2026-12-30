@@ -7,7 +7,8 @@ Turn a copy of the template into a project of your own.
 
 It replaces the template variables (template.toml) in every tracked text
 file: the project name, slug, Python package, npm scope, database name,
-author, licence holder, repository, docs URL and the packs switched on.  It
+author, licence holder, repository (and the owner's @handle), docs URL and
+the packs switched on.  It
 sets the contact email in apps/web/src/project.config.ts and clears the
 template author's photo and profile links there.
 
@@ -137,6 +138,10 @@ def replacements(current: dict, new: dict) -> list[tuple[str, str]]:
         "author",
     ]
     pairs = [(current[k], new[k]) for k in order]
+    # The owner's GitHub handle (CODEOWNERS, the code of conduct's contact).
+    old_owner = current["repository"].split("/")[0]
+    new_owner = new["repository"].split("/")[0]
+    pairs.append((f"@{old_owner}", f"@{new_owner}"))
     # The npm scope appears as "@scope/pkg"; the slug also in "-web", "-api" names.
     return [(old, value) for old, value in pairs if old]
 

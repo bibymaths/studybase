@@ -83,11 +83,18 @@ jobs:
         with:
           version: "0.14.0"
       - run: uv sync --frozen --extra dev --extra s3 --python 3.12
+      # Install the server into the project environment and start it without
+      # uv: a process started with "uv run" holds uv's cache lock while it runs.
       - name: Start an S3 server
         run: |
-          uv run --with "moto[server]==5.2.7" moto_server -p 9000 > moto.log 2>&1 &
+          uv pip install "moto[server]==5.2.7"
+          .venv/bin/moto_server -p 9000 > moto.log 2>&1 &
+          echo $! > moto.pid
           for i in $(seq 1 30); do curl -sf http://localhost:9000/ >/dev/null && break; sleep 1; done
       - run: uv run pytest -q tests/test_storage.py
+      - name: Stop the S3 server
+        if: always()
+        run: kill "$(cat moto.pid)" || true
 
   api-core-only:
     name: API – core alone (PACKS=none)
